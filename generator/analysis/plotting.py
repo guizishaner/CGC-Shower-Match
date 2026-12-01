@@ -15,7 +15,6 @@ plt.rcParams.update(
         "font.size": 11,
         "axes.labelsize": 12,
         "figure.dpi": 140,
-        "savefig.dpi": 180,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.grid": True,
@@ -25,8 +24,8 @@ plt.rcParams.update(
 
 
 def savefig(fig, path):
-    fig.savefig(path, bbox_inches="tight")
-    fig.savefig(path.with_suffix(".svg"), bbox_inches="tight")
+    for suffix in (".png", ".pdf"):
+        fig.savefig(path.with_suffix(suffix), bbox_inches="tight", dpi=600)
     plt.close(fig)
 
 
@@ -260,7 +259,7 @@ def plot(folder, result, cfg):
         numerical_ratio_bounds="Exact numerator/denominator rectangle, outward rounded; unbounded if denominator includes zero",
         measurement=measurement,
         denominator_resolved_positive_95=summary["trigger_resolved_positive_95"],
-        files=[p.name for p in folder.iterdir() if p.suffix in [".png", ".svg", ".csv"]],
+        files=[p.name for p in folder.iterdir() if p.suffix in [".png", ".pdf", ".csv"]],
     )
     (folder / "PLOTS.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print(

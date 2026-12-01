@@ -63,9 +63,7 @@ def plot_components(output, samples):
     axes[-1, 1].set_xlabel(r"$\Delta\phi$ [rad]")
     axes[-1, 1].set_xticks(np.arange(-1, 3) * np.pi / 2,
                           [r"$-\pi/2$", "$0$", r"$\pi/2$", r"$\pi$"])
-    for ext in ("png", "pdf"):
-        fig.savefig(Path(output) / f"matching_SH_full.{ext}", dpi=180)
-    plt.close(fig)
+    savefig(fig, Path(output) / "matching_SH_full.png")
     return True
 
 
