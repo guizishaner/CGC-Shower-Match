@@ -1,0 +1,7 @@
+# Include the complete standalone server source in source distributions.
+include .clang-format README.md THIRD_PARTY_NOTICES.md CMakeLists.txt
+recursive-include configs *.json
+recursive-include event_evolution *.cc *.cpp *.h *.hpp CMakeLists.txt COPYING GUIDELINES
+recursive-include scripts *.sh
+prune results
+prune docs/note

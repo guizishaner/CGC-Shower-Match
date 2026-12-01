@@ -1,0 +1,22 @@
+# Exclude generated artifacts from source distributions and version control.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+outputs/
+results/
+*.log
+slurm-*.out
+
+# Run data, precomputed tables and local notes.
+cache/
+tables/
+input_tables/
+notes/
+note/
+*.npy
+*.npz
+*.pdf
+*.tex

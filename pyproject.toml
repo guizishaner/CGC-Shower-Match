@@ -1,0 +1,22 @@
+# Install the server-facing Python runtime and command-line entry point.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gbw-production"
+version = "0.5.3"
+description = "CGC hard scattering with the MGBW dipole, native PYTHIA8 and small-x PB"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "numba>=0.57.1", "mpmath>=1.3", "matplotlib>=3.7"]
+
+[project.scripts]
+gbw-generator = "generator.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["generator*"]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
