@@ -1,10 +1,10 @@
 // Continue a retained PB history on a narrow kinematic support interval.
-#include "runtime_parameters.hpp"
+#include "parameters.hpp"
 // Same-input PB completion. Original kernels/native source are included, not edited.
 #define main frozen_pb_driver_main
-#include "pb_recoil_resume.cpp"
+#include "pb_recoil.cpp"
 #undef main
-#include "mp_boundary_veto.hpp"
+#include "pb_boundary.hpp"
 #include <memory>
 
 int main(int argc, char **argv) {

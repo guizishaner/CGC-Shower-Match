@@ -7,7 +7,7 @@
 // SimpleSpaceShower class.
 
 #include "Pythia8/SimpleSpaceShower.h"
-#include "recoil_overlay.hpp"
+#include "event.hpp"
 
 namespace Pythia8 {
 

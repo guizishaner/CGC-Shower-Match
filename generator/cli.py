@@ -1,6 +1,7 @@
-"""Command-line entry points for configured generation and spectra."""
+"""Command-line entry points for the generator workflow."""
 
 import argparse
+
 def main():
     parser = argparse.ArgumentParser(prog="gbw-generator")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -57,66 +58,72 @@ def main():
     command.add_argument("--output", required=True, help="Directory for the comparison plots and tables")
     args = parser.parse_args()
     if args.command == "build-kernels":
-        from .hard import coordinate_cache, gluon_geometry
+        from generator.kernels.build import COORDINATE_RECIPE
+        from generator.kernels.build import coordinate_build
+        from generator.kernels.coordinate import directory
+        from generator.kernels.build import gluon_build
         from pathlib import Path
         import os
 
-        output = Path(args.output).resolve() if args.output else coordinate_cache.directory()
+        output = Path(args.output).resolve() if args.output else directory()
         if args.shards < 1 or args.workers < 1 or (args.stage == "worker" and args.rank is None):
             parser.error("Specify positive shard and worker counts and a worker rank")
         os.environ["GBW_KERNEL_CACHE"] = str(output)
         if args.part == "coordinate":
-            coordinate_cache.build(output, spec=args.grid or coordinate_cache.RECIPE,
+            coordinate_build(output, spec=args.grid or COORDINATE_RECIPE,
                                    stage=args.stage, shards=args.shards, rank=args.rank, workers=args.workers)
         elif args.part == "h":
-            from .hard import h_coordinates
+            from generator.kernels.build import H_RECIPE
+            from generator.kernels.build import h_build
 
-            h_coordinates.build(output, spec=args.grid or h_coordinates.RECIPE,
+            h_build(output, spec=args.grid or H_RECIPE,
                                 stage=args.stage, shards=args.shards, rank=args.rank, workers=args.workers)
         else:
             if args.grid:
                 parser.error("The gluon projection uses a shared dimensionless grid")
-            gluon_geometry.build(output, args.stage, args.shards, args.rank, args.workers)
+            gluon_build(output, args.stage, args.shards, args.rank, args.workers)
         print(output)
         return
     if args.command == "build-tables":
-        from .tables import build_tables
+        from generator.tables.build import build_tables
 
         print(build_tables(args.config, args.grid, args.output, q0_sq=args.q0_sq, stage=args.stage,
                            shards=args.shards, rank=args.rank, workers=args.workers, reuse_s=args.reuse_s,
                            reference_mu0=args.reference_mu0, high_h=args.high_order_h))
         return
     if args.command == "refine-h":
-        from .h_refinement import refine_h
+        from generator.tables.refine import refine_h
 
         print(refine_h(args.config, args.tables, args.plan, args.output, q0_sq=args.q0_sq))
         return
     if args.command == "compare":
-        from .analysis.compare import compare
+        from generator.analysis.comparison import compare
 
         compare(args.first_run, args.second_run, args.output)
         return
-    from . import pipeline
-    from .io.events import read
-    from .matching.outside import replicate
+    from generator.events.run import open_run
+    from generator.events.run import prepare
+    from generator.events.run import events
+    from generator.files import read as events_read
+    from generator.events.run import replicate
 
     if args.command in ["prepare", "run"]:
-        run = pipeline.prepare(args.config, args.output, tables=args.tables, q0_sq=args.q0_sq, lanes=args.lanes)
+        run = prepare(args.config, args.output, tables=args.tables, q0_sq=args.q0_sq, lanes=args.lanes)
         if args.command == "run":
-            _, config = pipeline.open_run(run)
-            for task in range(read(run / "PREPARED.json")["lanes"]):
-                pipeline.worker(run, task)
+            _, config = open_run(run)
+            for task in range(events_read(run / "PREPARED.json")["lanes"]):
+                events(run, task)
             for i in range(config["sampling"].get("counterterm", {}).get("replicates", 0)):
                 replicate(run, i)
-            from .analysis.paired import analyze
+            from generator.analysis.spectra import analyze
 
             analyze(run)
     elif args.command == "events":
-        pipeline.worker(args.run, args.task)
+        events(args.run, args.task)
     elif args.command == "counterterms":
-        run, _ = pipeline.open_run(args.run)
+        run, _ = open_run(args.run)
         replicate(run, args.replicate)
     else:
-        from .analysis.paired import analyze
+        from generator.analysis.spectra import analyze
 
         analyze(args.run)

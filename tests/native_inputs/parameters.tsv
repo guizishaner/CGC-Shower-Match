@@ -1,0 +1,35 @@
+sqrt_s	5360.0
+pdf_set	NNPDF40MC_nlo_as_01180
+pdf_member	0
+Q_stop_I	2.5
+Q_stop_F	0.535
+gbw_Q0_sq_GeV2	2.0
+gbw_fit_x0	0.000304
+gbw_lambda	0.288
+primordial_sigma	0.4
+alpha_mz	0.118
+alpha_order	2
+alpha_nfmax	5
+alpha_cmw	0
+alpha_max	0.7
+isr_trial_limit	2048
+pb_trial_limit	200000
+pb_branch_limit	1000
+pb_cell_limit	262144
+pb_z_max	0.99999
+shower_charm_mass_GeV	1.51
+shower_bottom_mass_GeV	4.92
+primordial_attempt_limit	4096
+pb_beta0	0.75
+pb_kT_min_GeV	0.001
+eta_min	2.6
+eta_max	4.0
+trigger_pt_min	2
+trigger_pt_max	6
+associate_pt_min	1
+associate_pt_max	2
+pythia_setting	SpaceShower:pT0Ref force= 0.
+pythia_setting	SpaceShower:ecmRef = 7000.0
+pythia_setting	SpaceShower:ecmPow = 0.0
+pythia_setting	SpaceShower:pT0parametrization = 0
+pythia_setting	111:mayDecay = off

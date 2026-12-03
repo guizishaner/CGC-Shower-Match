@@ -1,0 +1,356 @@
+{
+  "modules": 67,
+  "cycles": [
+    [
+      "generator.analysis.compare",
+      "generator.analysis.paired"
+    ],
+    [
+      "generator.campaign",
+      "generator.pipeline"
+    ],
+    [
+      "generator.config",
+      "generator.runtime"
+    ],
+    [
+      "generator.hard.coordinate_cache",
+      "generator.hard.k1_four_point"
+    ],
+    [
+      "generator.io.requests",
+      "generator.matching.hard_recoil",
+      "generator.matching.real_counter"
+    ]
+  ],
+  "imports": {
+    "generator": [],
+    "generator.__main__": [
+      "generator.cli"
+    ],
+    "generator.analysis": [],
+    "generator.analysis.compare": [
+      "generator.analysis.observables",
+      "generator.analysis.paired",
+      "generator.analysis.plotting",
+      "generator.inputs.dipole",
+      "generator.io.events"
+    ],
+    "generator.analysis.ledger": [],
+    "generator.analysis.observables": [],
+    "generator.analysis.paired": [
+      "generator.analysis.compare",
+      "generator.analysis.ledger",
+      "generator.analysis.plotting",
+      "generator.campaign",
+      "generator.io.events"
+    ],
+    "generator.analysis.plotting": [],
+    "generator.campaign": [
+      "generator",
+      "generator.analysis.ledger",
+      "generator.hard.lookup",
+      "generator.io.events",
+      "generator.pipeline"
+    ],
+    "generator.cli": [
+      "generator",
+      "generator.analysis.compare",
+      "generator.analysis.paired",
+      "generator.h_refinement",
+      "generator.hard",
+      "generator.hard.coordinate_cache",
+      "generator.hard.gluon_geometry",
+      "generator.hard.h_coordinates",
+      "generator.io.events",
+      "generator.matching.outside",
+      "generator.pipeline",
+      "generator.tables"
+    ],
+    "generator.config": [
+      "generator.analysis.observables",
+      "generator.inputs.coupling",
+      "generator.inputs.dipole",
+      "generator.io.model",
+      "generator.runtime"
+    ],
+    "generator.h_refinement": [
+      "generator.config",
+      "generator.hard.h_interpolation",
+      "generator.hard.k1_four_point",
+      "generator.hard.k1_inclusive",
+      "generator.hard.lookup",
+      "generator.hard.single_interpolation",
+      "generator.hard.table_coefficients",
+      "generator.hard.table_geometry",
+      "generator.inputs.dipole",
+      "generator.table_chunks",
+      "generator.table_inputs",
+      "generator.tables"
+    ],
+    "generator.hard": [],
+    "generator.hard.confirmed": [
+      "generator.hard.confirmed.common_x",
+      "generator.hard.confirmed.matching",
+      "generator.hard.confirmed.physical_x",
+      "generator.hard.confirmed.runtime"
+    ],
+    "generator.hard.confirmed.common_x": [],
+    "generator.hard.confirmed.matching": [
+      "generator.hard.confirmed.common_x",
+      "generator.hard.confirmed.physical_x"
+    ],
+    "generator.hard.confirmed.physical_x": [
+      "generator.hard.confirmed.common_x"
+    ],
+    "generator.hard.confirmed.runtime": [
+      "generator.hard.k1_kernel",
+      "generator.inputs.dipole"
+    ],
+    "generator.hard.coordinate_cache": [
+      "generator.hard.k1_four_point",
+      "generator.hard.k1_inclusive"
+    ],
+    "generator.hard.gluon_geometry": [
+      "generator.hard.coordinate_cache",
+      "generator.hard.k1_accuracy",
+      "generator.hard.k1_four_point",
+      "generator.hard.k1_inclusive"
+    ],
+    "generator.hard.gluon_projection": [
+      "generator.hard.confirmed",
+      "generator.hard.k1_inclusive",
+      "generator.inputs.dipole",
+      "generator.sampling",
+      "generator.sampling.born",
+      "generator.sampling.window"
+    ],
+    "generator.hard.h_coordinates": [
+      "generator.hard.coordinate_cache",
+      "generator.hard.k1_four_point"
+    ],
+    "generator.hard.h_interpolation": [
+      "generator.hard.single_interpolation",
+      "generator.hard.table_geometry"
+    ],
+    "generator.hard.h_projection": [
+      "generator.hard.coordinate_cache",
+      "generator.hard.h_coordinates",
+      "generator.hard.k1_accuracy",
+      "generator.hard.k1_four_point",
+      "generator.hard.table_coefficients",
+      "generator.inputs.dipole"
+    ],
+    "generator.hard.k1_accuracy": [
+      "generator.hard.coordinate_cache",
+      "generator.hard.k1_four_point",
+      "generator.hard.table_coefficients",
+      "generator.inputs.dipole"
+    ],
+    "generator.hard.k1_four_point": [
+      "generator.hard.coordinate_cache",
+      "generator.hard.k1_inclusive"
+    ],
+    "generator.hard.k1_inclusive": [
+      "generator.hard.k1_radial"
+    ],
+    "generator.hard.k1_kernel": [
+      "generator.hard.confirmed.common_x",
+      "generator.hard.confirmed.physical_x",
+      "generator.hard.k1_four_point",
+      "generator.hard.k1_inclusive"
+    ],
+    "generator.hard.k1_radial": [],
+    "generator.hard.lookup": [
+      "generator.hard.confirmed",
+      "generator.hard.gluon_geometry",
+      "generator.hard.gluon_projection",
+      "generator.hard.h_interpolation",
+      "generator.hard.h_projection",
+      "generator.hard.k1_accuracy",
+      "generator.hard.single_interpolation",
+      "generator.hard.table_coefficients",
+      "generator.hard.table_geometry",
+      "generator.table_inputs"
+    ],
+    "generator.hard.single_interpolation": [
+      "generator.hard.table_geometry"
+    ],
+    "generator.hard.single_panels": [
+      "generator.hard.single_interpolation",
+      "generator.hard.table_coefficients",
+      "generator.hard.table_geometry"
+    ],
+    "generator.hard.table_coefficients": [
+      "generator.hard.confirmed",
+      "generator.hard.k1_kernel",
+      "generator.hard.table_geometry",
+      "generator.inputs.pdf"
+    ],
+    "generator.hard.table_geometry": [],
+    "generator.inputs": [],
+    "generator.inputs.coupling": [],
+    "generator.inputs.dipole": [],
+    "generator.inputs.pdf": [
+      "generator.inputs.coupling"
+    ],
+    "generator.io": [],
+    "generator.io.chain": [],
+    "generator.io.events": [
+      "generator.io.weights"
+    ],
+    "generator.io.fake_event": [
+      "generator.analysis.observables",
+      "generator.io",
+      "generator.io.chain",
+      "generator.io.physical",
+      "generator.runtime"
+    ],
+    "generator.io.model": [],
+    "generator.io.physical": [
+      "generator.runtime"
+    ],
+    "generator.io.requests": [
+      "generator.analysis.observables",
+      "generator.hard.confirmed",
+      "generator.hard.gluon_projection",
+      "generator.io",
+      "generator.io.chain",
+      "generator.io.fake_event",
+      "generator.io.physical",
+      "generator.matching.first_rates",
+      "generator.matching.hard_recoil",
+      "generator.matching.real_counter",
+      "generator.matching.real_kinematics",
+      "generator.runtime",
+      "generator.sampling.seeds"
+    ],
+    "generator.io.server_runtime": [
+      "generator.io.model"
+    ],
+    "generator.io.weights": [],
+    "generator.matching": [],
+    "generator.matching.first_rates": [
+      "generator.runtime"
+    ],
+    "generator.matching.hard_recoil": [
+      "generator.io.fake_event",
+      "generator.io.physical",
+      "generator.io.requests",
+      "generator.matching",
+      "generator.matching.first_rates",
+      "generator.runtime"
+    ],
+    "generator.matching.outside": [
+      "generator",
+      "generator.analysis.ledger",
+      "generator.hard.lookup",
+      "generator.io",
+      "generator.io.events",
+      "generator.io.requests",
+      "generator.matching",
+      "generator.matching.real_counter",
+      "generator.matching.real_kinematics",
+      "generator.pipeline"
+    ],
+    "generator.matching.real_counter": [
+      "generator.hard.confirmed",
+      "generator.hard.lookup",
+      "generator.io",
+      "generator.io.fake_event",
+      "generator.io.physical",
+      "generator.io.requests",
+      "generator.matching",
+      "generator.matching.first_rates",
+      "generator.matching.real_kinematics",
+      "generator.runtime"
+    ],
+    "generator.matching.real_kinematics": [],
+    "generator.pipeline": [
+      "generator.campaign",
+      "generator.config",
+      "generator.hard.confirmed.physical_x",
+      "generator.hard.coordinate_cache",
+      "generator.hard.h_projection",
+      "generator.io.events",
+      "generator.io.model",
+      "generator.io.requests",
+      "generator.io.server_runtime",
+      "generator.runtime",
+      "generator.sampling.proposals",
+      "generator.table_inputs"
+    ],
+    "generator.runtime": [
+      "generator.config"
+    ],
+    "generator.sampling": [],
+    "generator.sampling.born": [
+      "generator.runtime",
+      "generator.sampling",
+      "generator.sampling.proposal_components"
+    ],
+    "generator.sampling.densities": [
+      "generator.runtime"
+    ],
+    "generator.sampling.geometry": [
+      "generator.runtime"
+    ],
+    "generator.sampling.proposal_components": [
+      "generator.runtime"
+    ],
+    "generator.sampling.proposal_d": [
+      "generator.sampling",
+      "generator.sampling.densities",
+      "generator.sampling.geometry",
+      "generator.sampling.proposal_components"
+    ],
+    "generator.sampling.proposals": [
+      "generator.runtime",
+      "generator.sampling",
+      "generator.sampling.born",
+      "generator.sampling.densities",
+      "generator.sampling.geometry",
+      "generator.sampling.proposal_d",
+      "generator.sampling.window"
+    ],
+    "generator.sampling.seeds": [
+      "generator.runtime"
+    ],
+    "generator.sampling.window": [
+      "generator.runtime",
+      "generator.sampling",
+      "generator.sampling.born",
+      "generator.sampling.densities",
+      "generator.sampling.geometry",
+      "generator.sampling.proposal_components",
+      "generator.sampling.proposal_d"
+    ],
+    "generator.table_chunks": [
+      "generator.config",
+      "generator.hard.h_interpolation",
+      "generator.hard.h_projection",
+      "generator.hard.k1_accuracy",
+      "generator.hard.table_coefficients",
+      "generator.hard.table_geometry"
+    ],
+    "generator.table_inputs": [
+      "generator.hard.single_interpolation",
+      "generator.hard.table_geometry",
+      "generator.inputs.dipole"
+    ],
+    "generator.tables": [
+      "generator.config",
+      "generator.hard.h_coordinates",
+      "generator.hard.h_interpolation",
+      "generator.hard.h_projection",
+      "generator.hard.k1_accuracy",
+      "generator.hard.lookup",
+      "generator.hard.single_interpolation",
+      "generator.hard.single_panels",
+      "generator.hard.table_geometry",
+      "generator.io.server_runtime",
+      "generator.table_chunks",
+      "generator.table_inputs"
+    ]
+  }
+}

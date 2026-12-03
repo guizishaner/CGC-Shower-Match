@@ -1,1 +1,1 @@
-"""Provide finite hard coefficients, Born projections and their numerical inputs."""
+"""Physical inputs and hard-scattering coefficients."""

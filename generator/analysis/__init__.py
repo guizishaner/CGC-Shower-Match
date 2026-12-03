@@ -1,1 +1,1 @@
-"""Measure charged-hadron spectra and correlations with grouped statistical errors."""
+"""Hadron observables, statistical estimates and plots."""

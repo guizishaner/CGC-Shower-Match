@@ -1,1 +1,1 @@
-"""Generate signed CGC hard events and forward charged-hadron spectra."""
+"""Hard scattering, showers and hadron observables."""

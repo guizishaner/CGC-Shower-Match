@@ -1,10 +1,9 @@
-"""Charged-hadron measurements from final particle records."""
+"""Measure hadron spectra and pair observables."""
 
-from pathlib import Path
-from bisect import bisect_right
 import csv
 import math
-
+from bisect import bisect_right
+from pathlib import Path
 
 def table(path):
     with Path(path).open() as stream:

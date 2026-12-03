@@ -13,6 +13,7 @@ slurm-*.out
 # Run data, precomputed tables and local notes.
 cache/
 tables/
+!generator/tables/
 input_tables/
 notes/
 note/

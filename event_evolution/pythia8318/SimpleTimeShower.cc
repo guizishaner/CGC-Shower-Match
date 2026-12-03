@@ -7,7 +7,7 @@
 // SimpleTimeShower class.
 
 #include "Pythia8/SimpleTimeShower.h"
-#include "recoil_overlay.hpp"
+#include "event.hpp"
 #include "Pythia8/SplittingsOnia.h"
 
 namespace Pythia8 {

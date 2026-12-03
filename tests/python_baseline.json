@@ -1,0 +1,449 @@
+{
+  "description": "Synthetic analytic tables; not a production physics or native executable baseline",
+  "git_revision": "7c3bacf8d9f27adfd85b0c1ffc9fc4ea9c432c15",
+  "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "source_sha256": {
+    "generator/__init__.py": "f239c8e16a1a142a118fa42dee291d1441cf8c82bddd302f40e6ff36c4024f01",
+    "generator/__main__.py": "cbb61ba6ac0d2822bae0ed6dcd0f16ee162159651fec7da35ef3f7cac7373ebf",
+    "generator/analysis/__init__.py": "61e80f613a5c01f755fb4ecb6916ba625884edf73de507ceabeecc8596de9256",
+    "generator/analysis/compare.py": "f7443bad8de438e089f7a168fc7a621a645226dd71b641ddbe6d4107d1f27597",
+    "generator/analysis/ledger.py": "19b501ae86a87d7846f76e765853a05e543a286fc8e2b2555d9b6d0fd5927d92",
+    "generator/analysis/observables.py": "2f8caa8bd7db888e31bf0f9dcd74a101036b1d50d46fe9ba888e23d8c7af41e4",
+    "generator/analysis/paired.py": "9ea73db52253dc6135e0c9a55dd2535ff1d5e5797aed316393f2087f534cc89c",
+    "generator/analysis/plotting.py": "05749c258626aa8521e18fac5abe9f82b463b803a324abb5050572a2ab01e728",
+    "generator/campaign.py": "50e0c1f4f96037e5d3cb4a8b91b20c114a001aa060d9c16dde20a2220929bc02",
+    "generator/cli.py": "6e477e380b53cd09b59c99877ed13f38142f66ee00208b1ba75a8b32788afb05",
+    "generator/config.py": "f818470d98221d603e6f22ebd553fbebc9aee931c81c568a077ab7030c671374",
+    "generator/h_refinement.py": "302b3c25b41b26e5bc86ae603f1582bb76d220e92d7a7e32254405c78ffc49e3",
+    "generator/hard/__init__.py": "77fb5aec9a652b46d1b47312525aba395fb755417d193e4f1f917aab9f921977",
+    "generator/hard/confirmed/__init__.py": "a3b7fbefe46f9b2e420f523c27b57fe9f596b55b2c3e2cf4fc6516c8ce45dc39",
+    "generator/hard/confirmed/common_x.py": "f9e6029fa119cc3765fe34038b27bd728ba7fe15e7d25bc6add0a6e4ccf6e2a3",
+    "generator/hard/confirmed/matching.py": "1e4c32ea8dfe399a47e0ea4226060b1c8c0cdccf7d89e83f8290ef2c05dd1c8e",
+    "generator/hard/confirmed/physical_x.py": "8c9afe158504903042813f33c6969fa96b4c9fb274da9bd382b48037e2a2f912",
+    "generator/hard/confirmed/runtime.py": "66cd159af9e6aad7da3ac6f1d88b1d175c93378825f05357da72c9d8bac2cff5",
+    "generator/hard/coordinate_cache.py": "8b65643637a7745b967b6175808a3036c3b88abb3ecd58935d4e411b6e9b2914",
+    "generator/hard/gluon_geometry.py": "5a571813e58c3624f297e8023c5acee0c640dcdb17aa31ee9ff9102a15a44da6",
+    "generator/hard/gluon_projection.py": "aa81469f7284ff7220359d11b73f8ab63f9c129197b93095709cc10b7d02c06d",
+    "generator/hard/h_coordinates.py": "ec2bd02fa77e0192b99c0142abe99f069ba2a3e669ce3834a6d85f238c80fae1",
+    "generator/hard/h_interpolation.py": "60c1dd737d5e5310debc04ffb8864a81ee23fcfa03c4e2af601e2df97917e73e",
+    "generator/hard/h_projection.py": "57f260dd13c922706be8ebd96e9db0dcc8c780a9fd16a2eef54826ed25246835",
+    "generator/hard/k1_accuracy.py": "cd78ec7dcb4917be7f738a7ac20362b3c368a52529275e05eab98513518253e2",
+    "generator/hard/k1_four_point.py": "fb69c256b60cf93c368010e95f8b9220e1099d9bb3a830172e258e05d7bd648d",
+    "generator/hard/k1_inclusive.py": "7ff8dd6b2ea35c4d460564bc81c43c109051637a6ae59884d3cc4aa9fb68206b",
+    "generator/hard/k1_kernel.py": "f301b58e7ef48ddcc1300070d7ed057d89dfb12ca3ddcb826bd5c6670eca7fa8",
+    "generator/hard/k1_radial.py": "4f5e0f075138861d8c28363e0a491a74b06cb21f5ee240fa1b2e58f584beb1ce",
+    "generator/hard/lookup.py": "5d9d14cd5c6386d54e5dd5b57994a51a2fc39e6ff37146d952e151a335b4a8b4",
+    "generator/hard/single_interpolation.py": "4d91442cf4dae472d439c317b31aeff0179d5ded191ae1706e2a018d05e75e70",
+    "generator/hard/single_panels.py": "dfd4acae09d51d8ad7bd79326f5e5e81941ff8e6370e68176619bf6807d25635",
+    "generator/hard/table_coefficients.py": "9092fe595445778ad3cdf78b4fc8c7559f0f8fa67dd6a9067193a27fe38a8be6",
+    "generator/hard/table_geometry.py": "9fb6fe2b45f3986d41b0fa4e6d0225892c7e7ef4f57eb1254dd150275380a85a",
+    "generator/inputs/__init__.py": "991aff633b7631393c79a5bffc1c37612f927ab44e33e90dbf6897b51c3037f9",
+    "generator/inputs/coupling.py": "0629a0e34ecae5b439b7455905a68a992f2b4852d88e4fa6d6c92317bf6aafb3",
+    "generator/inputs/dipole.py": "d217b6673778ec592ba7778285b2ce437bd393bcda5ce2b9b87675e41aea7b16",
+    "generator/inputs/pdf.py": "9351faf02091537d85a07c982cb0b254dd5360367531b48210f46bb241222e9c",
+    "generator/io/__init__.py": "4d481c7877f9d22dd6f3f3b2a5fcd979569920309d6d5b2a8df13c77a1e0ecda",
+    "generator/io/chain.py": "3990f9d90e97f26a58fdc4e3ee73798d942288234efec54595a8497643e6bc63",
+    "generator/io/events.py": "d29bd2186f8c66c1cebe355b470ae61b9cbf44487afa31ceee24016410e7e884",
+    "generator/io/fake_event.py": "07dd7671851450c0d852061e574f3d599d94136af0d3384c20d9f772c44af7c0",
+    "generator/io/model.py": "9a6a4242f8fa5908933a64edccbd8aef4f4c055afe45c105a040fcb202e940c5",
+    "generator/io/physical.py": "ee6c74ea320814f4a2b9a9fd813e8a618d27da872a3d89a737d487d62c1391f5",
+    "generator/io/requests.py": "56aac4daa6c7eba70c5c5d264992324e9056d87507577b17d8016e9605fa084b",
+    "generator/io/server_runtime.py": "bfed78004db101cc1a98083d00d9b48f2cd7052f1faadd6ec7248fded0d5bca3",
+    "generator/io/weights.py": "6ca0886e88468a24f92094b3b232abcc97455e069d147ba26da53b47038e3182",
+    "generator/matching/__init__.py": "8da84c73288d999f62f898cd238069c6778b5683f92ae8235cb504a551872cfd",
+    "generator/matching/first_rates.py": "70d48d4c369c3119f4d675eb7906b4c49734677ed8f9b0327848bca55540e1e5",
+    "generator/matching/hard_recoil.py": "a4896c3c34ca04236c8acaf15d1d3a703de5dace36bfed6607bfc37f2da913ad",
+    "generator/matching/outside.py": "a70832308491c05584780a4e9a40a2cbc2949f07fc77575f64e17384e0fc635e",
+    "generator/matching/real_counter.py": "66fe963bdb076cc9819c18dec697165ef8c514c06780e50c059b2846f49cc856",
+    "generator/matching/real_kinematics.py": "111adefacf4cf7e753f3535487fc5f4a381bcd7aec0d539ecadeec22781eda7d",
+    "generator/pipeline.py": "7ec44cc92a7df0c6c15175b9ad79de3d3d39a0703cc56a48a4c6129b009b0d30",
+    "generator/runtime.py": "fccc716cc0a063a9c8865e0f71c84ebb33ac94372855bac32c679a7ecad268a4",
+    "generator/sampling/__init__.py": "9c12c1f773804be516f92209b4bb69251e9c4920f5c2f24a6aaa551d4183afdc",
+    "generator/sampling/born.py": "ccb3e97e5270cafe3b6e34a9e7d9a1ca904cfb319053b42b0d34546ce75ddcd7",
+    "generator/sampling/densities.py": "7dee9d5432786613f7d4e93fa6422f3ab39f84cdc0be41780db25f0ee90dd726",
+    "generator/sampling/geometry.py": "a49807fb5d86d068e7901bad2fb2c1fc19c6427a4ff4bd62708d3c715c5d0902",
+    "generator/sampling/proposal_components.py": "408283c9733a8cde3ce78a2a6f13d39b0069d358a1c72cd4164eda86c9d01d08",
+    "generator/sampling/proposal_d.py": "32847e9d532b41cab22a381c2b764221b6feca58f0453a8624e67682c38405af",
+    "generator/sampling/proposals.py": "03f74a81d9676b707b6f5d5abdbcd37200cf587d7b197b843ff691d4168e5b24",
+    "generator/sampling/seeds.py": "9408285de5e1f9a89a1a3d1c7513ee22523f17611d633f2115be58fb318dfaaa",
+    "generator/sampling/window.py": "1c247be7f9e5bfa4349c9634eb2ba36608a8687d96ebdd4bfbb0a2364eb9ef5f",
+    "generator/table_chunks.py": "351648e26b1716913321ff7c780f189e5e4d8d04e824685088300f663a6c708d",
+    "generator/table_inputs.py": "ca38abfca0947acccee0b344d55faecd4e295087353ceb27c93368328d6fd716",
+    "generator/tables.py": "9ec32d71c202760639a7d011e2baacef30e163b048ad917c386de0fbf58ca7ec"
+  },
+  "lookups": {
+    "single": [
+      {
+        "flavor": 2,
+        "coordinates": [
+          1.0,
+          0.1,
+          0.001
+        ],
+        "values": [
+          14.304,
+          -28.608,
+          42.912
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 2,
+        "coordinates": [
+          2.0,
+          0.4,
+          0.004
+        ],
+        "values": [
+          17.216,
+          -34.432,
+          51.648
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 2,
+        "coordinates": [
+          3.0,
+          0.9,
+          0.009
+        ],
+        "values": [
+          20.736,
+          -41.472,
+          62.208
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 1,
+        "coordinates": [
+          1.0,
+          0.1,
+          0.001
+        ],
+        "values": [
+          13.304,
+          -26.608,
+          39.912
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 1,
+        "coordinates": [
+          2.0,
+          0.4,
+          0.004
+        ],
+        "values": [
+          16.216,
+          -32.432,
+          48.648
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 1,
+        "coordinates": [
+          3.0,
+          0.9,
+          0.009
+        ],
+        "values": [
+          19.736,
+          -39.472,
+          59.208
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 3,
+        "coordinates": [
+          1.0,
+          0.1,
+          0.001
+        ],
+        "values": [
+          15.304,
+          -30.608,
+          45.912
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 3,
+        "coordinates": [
+          2.0,
+          0.4,
+          0.004
+        ],
+        "values": [
+          18.216,
+          -36.432,
+          54.648
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": 3,
+        "coordinates": [
+          3.0,
+          0.9,
+          0.009
+        ],
+        "values": [
+          21.736,
+          -43.472,
+          65.208
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -2,
+        "coordinates": [
+          1.0,
+          0.1,
+          0.001
+        ],
+        "values": [
+          10.304,
+          -20.608,
+          30.912
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -2,
+        "coordinates": [
+          2.0,
+          0.4,
+          0.004
+        ],
+        "values": [
+          13.216000000000001,
+          -26.432000000000002,
+          39.648
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -2,
+        "coordinates": [
+          3.0,
+          0.9,
+          0.009
+        ],
+        "values": [
+          16.736,
+          -33.472,
+          50.208
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -1,
+        "coordinates": [
+          1.0,
+          0.1,
+          0.001
+        ],
+        "values": [
+          11.304,
+          -22.608,
+          33.912
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -1,
+        "coordinates": [
+          2.0,
+          0.4,
+          0.004
+        ],
+        "values": [
+          14.216000000000001,
+          -28.432000000000002,
+          42.648
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -1,
+        "coordinates": [
+          3.0,
+          0.9,
+          0.009
+        ],
+        "values": [
+          17.736,
+          -35.472,
+          53.208
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -3,
+        "coordinates": [
+          1.0,
+          0.1,
+          0.001
+        ],
+        "values": [
+          9.304,
+          -18.608,
+          27.912
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -3,
+        "coordinates": [
+          2.0,
+          0.4,
+          0.004
+        ],
+        "values": [
+          12.216000000000001,
+          -24.432000000000002,
+          36.648
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "flavor": -3,
+        "coordinates": [
+          3.0,
+          0.9,
+          0.009
+        ],
+        "values": [
+          15.735999999999999,
+          -31.471999999999998,
+          47.208
+        ],
+        "errors": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "geometry": [
+      {
+        "coordinates": [
+          1.0,
+          2.0,
+          0.2,
+          0.3,
+          0.001,
+          0.1
+        ],
+        "value": {
+          "W4_finite_inelastic": 0.002091351884240703,
+          "W4_error": 0.0
+        },
+        "residual": 0.0
+      },
+      {
+        "coordinates": [
+          2.0,
+          3.0,
+          0.4,
+          1.0,
+          0.004,
+          0.4
+        ],
+        "value": {
+          "W4_finite_inelastic": 0.03800628438022312,
+          "W4_error": 0.0
+        },
+        "residual": 0.017483452372207955
+      },
+      {
+        "coordinates": [
+          3.0,
+          4.0,
+          0.8,
+          2.0,
+          0.009,
+          0.9
+        ],
+        "value": {
+          "W4_finite_inelastic": 0.44509069201014245,
+          "W4_error": 0.0
+        },
+        "residual": 0.0
+      }
+    ]
+  }
+}

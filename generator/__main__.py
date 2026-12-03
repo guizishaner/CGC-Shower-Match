@@ -1,5 +1,5 @@
-"""Start the command-line interface when invoked with python -m generator."""
+"""Run the generator command-line interface."""
 
-from .cli import main
+from generator.cli import main
 
 main()
