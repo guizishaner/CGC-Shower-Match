@@ -1,10 +1,10 @@
 // Sample the angular-ordered PB history using the direct dipole density veto algorithm.
-#include "tmd_shower.hpp"
+#include "pb_shower.hpp"
 #include <algorithm>
 #include <tuple>
 #include <sstream>
 #include <iomanip>
-#include "log_evolution_clock.hpp"
+#include "pb_shower.hpp"
 
 namespace tmdshower {
 incoming::Chain TMDShower::run(double x, double ktx, double kty, double muHard,
@@ -30,6 +30,19 @@ incoming::Chain TMDShower::run(double x, double ktx, double kty, double muHard,
     }
     for (int nb = int(r.emissions.size()); nb < cfg_.maxBranch; ++nb) {
         const double xx = r.xEnd, minMu = cfg_.Q0 / (1 - xx);
+        if (scaleUpper_) {
+            const double upper = scaleUpper_(r, cfg_.Q0);
+            if (!(upper >= 0 && std::isfinite(upper)))
+                throw std::runtime_error("Invalid certified physical scale upper bound");
+            if (upper < mu) {
+                std::cerr << std::setprecision(17) << "CERTIFIED_EMPTY_SCALE_SKIP branch=" << nb
+                          << " from=" << mu << " to=" << upper << " rng_consumed=0" << '\n';
+                if (upper <= minMu)
+                    return r;
+                mu = upper;
+                clock = LogEvolutionClock(2 * std::log(mu / cfg_.Q0));
+            }
+        }
         if (mu <= minMu)
             return r;
         const double tStop = 2 * std::log(minMu / cfg_.Q0);
@@ -73,7 +86,12 @@ incoming::Chain TMDShower::run(double x, double ktx, double kty, double muHard,
             double lo = 0, muLo = 0, top = 0, scaled = 0, logRate = 0;
             std::vector<EnvelopeCell> cells;
             std::vector<double> logs;
+            int panelRefinements = 0;
             for (;;) {
+                if (cfg_.panelRefinementLimit &&
+                    ++panelRefinements > cfg_.panelRefinementLimit) {
+                    throw std::runtime_error("PB_REQUIRES_BOUNDARY_COORDINATES");
+                }
                 lo = std::max(tStop, hi - width);
                 muLo = cfg_.Q0 * std::exp(lo / 2);
                 if (!(lo < hi))

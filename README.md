@@ -37,3 +37,7 @@ executables before generating and analyzing the events. The 5.36 TeV
 preset and table grids are under configs/. On a Slurm cluster,
 scripts/build_tables_slurm.sh and scripts/run_paired_slurm.sh expose the
 parallel stages. See THIRD_PARTY_NOTICES.md for dependency notices.
+
+[ORGANIZATION.md](ORGANIZATION.md) describes the command order, Python packages,
+C++ programs and run folders. Python is grouped into `kernels/`, `hard/`,
+`tables/`, `events/` and `analysis/`.

@@ -1,11 +1,13 @@
-"""Load the explicit current-model preset; never reinterpret old snapshots."""
+"""Configuration validation and explicitly selected runtime settings."""
 
-import json, math, os
+import json
+import math
+import os
 from pathlib import Path
-from .analysis.observables import valid_angular_bins
-from .io.model import MODEL, check_target_evolution
-from .inputs.dipole import width_parameters
 
+from generator.analysis.observables import valid_angular_bins
+from generator.hard.models import width_parameters
+from generator.programs import MODEL, check_target_evolution
 
 def response_seed_layout(shower):
     """Address the four active soft-endpoint streams without overlapping seeds."""
@@ -158,7 +160,7 @@ def validate(c, require_environment=False, *, for_analysis=False):
         raise ValueError("Explicit signed PDF set/member required")
     if inputs["native_extrapolation"] is not True:
         raise ValueError("Native PDF extrapolation is required")
-    from .inputs.coupling import validate_coupling
+    from generator.hard.models import validate_coupling
 
     if for_analysis and "alpha_max" not in inputs["alpha_s"]:
         # Archived event analysis reads the recorded weights, not the coupling.
@@ -383,9 +385,6 @@ def validate(c, require_environment=False, *, for_analysis=False):
         or screen["SpaceShower:pT0parametrization"] not in [0, 1]
     ):
         raise ValueError("Invalid native ISR screening parameters")
-    from .runtime import configure
-
-    configure(c)
     return c
 
 
@@ -393,3 +392,28 @@ def load(path, require_environment=False):
     return validate(
         _expand(json.loads(Path(path).read_text(encoding="utf-8"))), require_environment
     )
+
+
+_configuration = None
+
+
+def configure(configuration):
+    global _configuration
+    _configuration = configuration
+
+
+def settings():
+    if _configuration is None:
+
+        configure(load(os.environ["GBW_CONFIG"]))
+    return _configuration
+
+
+def root_s():
+    return float(settings()["collision"]["sqrt_s_GeV"])
+
+
+def root_s_decimal():
+    from decimal import Decimal
+
+    return Decimal(str(settings()["collision"]["sqrt_s_GeV"]))
