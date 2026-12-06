@@ -2,7 +2,6 @@
 
 from decimal import localcontext
 import json
-from pathlib import Path
 
 import mpmath as mp
 
@@ -11,7 +10,7 @@ from fixtures import configuration
 from generator.config import configure
 from generator.hard.physical_fraction import RealPoint
 from generator.events.programs import FIELDS
-from generator.events.programs import table
+from generator.events.programs import write_table
 from generator.events.partons import begin
 from generator.events.partons import budget_rows
 from generator.events.partons import close_beam
@@ -30,7 +29,7 @@ def main():
     configure(config)
     (directory / "parameters.tsv").write_text(parameters(config))
     # Two forward massless hard partons with a nonzero total transverse momentum.
-    prepared, _ = prepared_H(RealPoint(mp.mpf("0.05"), mp.mpf("0.04"), (3, 0), (-2, 0)), 2, -3)
+    prepared = prepared_H(RealPoint(mp.mpf("0.05"), mp.mpf("0.04"), (3, 0), (-2, 0)), 2, -3)
     hard = prepared["real"]
     active, meta = begin(hard, 2)
     with localcontext() as context:
@@ -46,7 +45,7 @@ def main():
         rows = frozen + [dict(row, recoil_group="budget")
                          for row in budget_rows(frozen, target_port=ports)]
         closure, shell = totals_gate(rows)
-        table(directory / "INPUT.tsv", rows, FIELDS + ["recoil_group"])
+        write_table(directory / "INPUT.tsv", rows, FIELDS + ["recoil_group"])
     cap = prepared["meta"]["cap"]
     for seed in (12345, 54321):
         values = ("case", seed, prepared["xA"], *prepared["K"], cap, cap,

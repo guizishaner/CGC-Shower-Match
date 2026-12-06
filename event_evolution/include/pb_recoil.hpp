@@ -1,9 +1,140 @@
 #pragma once
 
-// Bound the kinematic support of a PB recoil proposal.
+// PhysicalBudget solves the hard-descendant recoil and the residual beam budget together;
+// RecoilSupport bounds the kinematic support of a PB recoil proposal for that map.
 #include "parameters.hpp"
+#include "event_io.hpp"
+#include "event.hpp"
+#include "pb_shower.hpp"
+#include "pb_density.hpp"
+#include <queue>
+#include <set>
+using namespace Pythia8;
+using cgc8::Row;
+struct PhysicalBudget {
+    std::vector<Row> original;
+    std::vector<int> group, other, ai, bi;
+    std::vector<cgc8::Leg> legs;
+    std::vector<cgc8::BeamBudgetLeg> a, b;
+    double ax = 0, ay = 0;
+    explicit PhysicalBudget(std::vector<Row> input) : original(std::move(input)) {
+        for (int i = 0; i < int(original.size()); ++i) {
+            auto &r = original[i];
+            auto v = cgc8::momentum(r);
+            std::string role = r.at("origin");
+            if (role == "remnant_projectile") {
+                ai.push_back(i);
+                ax += v.px();
+                ay += v.py();
+            } else if (role == "remnant_target")
+                bi.push_back(i);
+            else if (!r.count("recoil_group") || r.at("recoil_group") == "hard_descendants") {
+                group.push_back(i);
+                legs.push_back({v, std::stod(r.at("m"))});
+            } else
+                other.push_back(i);
+        }
+        auto shape = [&](const std::vector<int> &ids, int sign,
+                         std::vector<cgc8::BeamBudgetLeg> &out) {
+            if (ids.empty())
+                throw std::runtime_error("PB recoil needs an explicit beam-budget profile");
+            long double large = 0, x = 0, y = 0;
+            for (int i : ids) {
+                auto p = cgc8::momentum(original[i]);
+                large += (long double)p.e() + sign * (long double)p.pz();
+                x += p.px();
+                y += p.py();
+            }
+            for (int i : ids) {
+                auto &r = original[i];
+                auto p = cgc8::momentum(r);
+                out.push_back({std::stoi(r.at("pdg")), std::stoi(r.at("col")),
+                               std::stoi(r.at("acol")), std::stod(r.at("m")),
+                               double(((long double)p.e() + sign * (long double)p.pz()) / large),
+                               double(p.px() - x / ids.size()), double(p.py() - y / ids.size()),
+                               p});
+            }
+        };
+        shape(ai, 1, a);
+        shape(bi, -1, b);
+        Vec4 sum;
+        for (auto &r : original)
+            sum += cgc8::momentum(r);
+        if (group.empty() || cgc8::maximum(sum - Vec4(0, 0, 0, cgcEnergy())) / cgcEnergy() > 1e-12)
+            throw std::runtime_error("Initial PB physical ledger gate");
+    }
+    bool mapped(const incoming::Chain &q, std::vector<Row> *output = nullptr) const {
+        if (q.emissions.empty()) {
+            if (output)
+                *output = original;
+            return true;
+        }
+        double qx = 0, qy = 0;
+        Vec4 emitted;
+        for (auto e : q.emissions) {
+            qx += e.p.px();
+            qy += e.p.py();
+            emitted += e.p;
+        }
+        auto moved = cgc8::recoil(legs, -qx, -qy);
+        Vec4 real = cgc8::total(moved) + emitted;
+        for (int i : other)
+            real += cgc8::momentum(original[i]);
+        auto A = a, B = b;
+        if (!cgc8::closeBeamBudget(A, B, Vec4(0, 0, 0, cgcEnergy()) - real, ax, ay))
+            return false;
+        if (output) {
+            *output = original;
+            for (size_t j = 0; j < group.size(); ++j)
+                cgc8::setMomentum(output->at(group[j]), moved[j].p);
+            for (size_t j = 0; j < ai.size(); ++j)
+                cgc8::setMomentum(output->at(ai[j]), A[j].p);
+            for (size_t j = 0; j < bi.size(); ++j)
+                cgc8::setMomentum(output->at(bi[j]), B[j].p);
+        }
+        return true;
+    }
+};
 // Conservative proposal support for the CURRENT common hard recoil map.
 // Each accepted candidate satisfies the complete recoil and beam-budget map.
+// Attach a PB gluon of momentum k to one of the two declared target boundary lines, the one with
+// the smallest local string-mass increment; old real-real links survive. The chosen remnant end
+// gets a new tag, which also replaces targetCol or targetAcol. Returns the gluon's {col, acol}.
+inline std::pair<int, int> attachTargetColour(std::vector<Row> &rows, const Vec4 &k, int &targetCol,
+                                              int &targetAcol, int &reserve) {
+    struct Choice {
+        int rem = -1, part = -1, tag = 0;
+        bool remAnti = false;
+        double cost = 0;
+    };
+    Choice best;
+    best.cost = std::numeric_limits<double>::infinity();
+    for (int r = 0; r < int(rows.size()); ++r)
+        if (rows[r].at("origin") == "remnant_target")
+            for (bool anti : {false, true}) {
+                int tag = std::stoi(rows[r].at(anti ? "acol" : "col"));
+                if (tag != targetCol && tag != targetAcol)
+                    continue;
+                for (int p = 0; p < int(rows.size()); ++p)
+                    if (rows[p].at("origin").find("remnant_") != 0 &&
+                        std::stoi(rows[p].at(anti ? "col" : "acol")) == tag) {
+                        auto a = cgc8::momentum(rows[r]), b = cgc8::momentum(rows[p]);
+                        double cost = (a + k).m2Calc() + (b + k).m2Calc() - (a + b).m2Calc();
+                        if (cost < best.cost)
+                            best = {r, p, tag, anti, cost};
+                    }
+            }
+    if (best.rem < 0)
+        throw std::runtime_error("PB target colour boundary unavailable");
+    int tag = ++reserve;
+    rows[best.rem][best.remAnti ? "acol" : "col"] = std::to_string(tag);
+    if (targetCol == best.tag)
+        targetCol = tag;
+    if (targetAcol == best.tag)
+        targetAcol = tag;
+    return best.remAnti ? std::make_pair(tag, best.tag) : std::make_pair(best.tag, tag);
+}
+
 struct RecoilSupport {
     using L = long double;
     const PhysicalBudget &budget;
@@ -130,7 +261,6 @@ struct RecoilSupport {
 };
 
 // Enclose the recoil phase space for a resumed PB proposal.
-#include "parameters.hpp"
 // Numerical proposal enclosures only. The exact physical callback is unchanged.
 // For f(q)=sqrt(A2+|K-q|^2), on |q|<=cap, its smallest Hessian eigenvalue
 // is at least A2/[A2+(|K|+cap)^2]^(3/2). Thus
@@ -212,7 +342,6 @@ inline std::vector<std::pair<double, double>> certifiedRecoilIntervals(const Rec
 }
 
 // Pure support enclosure: never changes a physical kernel or cutoff.
-#include <queue>
 // Put a=x*sqrt(s), q=(1-z)*mu, t=z*mu. Then r-=a*q/t,
 // r+=q*t/a, and the target-hemisphere condition gives t<=a.
 // For fixed q the lowest possible hard energy has q parallel K.

@@ -8,16 +8,11 @@ struct BoundaryProposalUnavailable : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-template <class N> inline N pbVetoNextS(N previous, N slope, N uniform) {
-    using std::log;
-    using std::sqrt;
-    return sqrt(previous * previous - N(2) * log(uniform) / slope);
+inline MP pbVetoNextS(MP previous, MP slope, MP uniform) {
+    return sqrt(previous * previous - MP(2) * log(uniform) / slope);
 }
-template <class N> inline std::pair<N, N> pbEllipseUnit(N radial, N angular, N pi) {
-    using std::cos;
-    using std::sin;
-    using std::sqrt;
-    N radius = sqrt(radial), angle = N(2) * pi * angular;
+inline std::pair<MP, MP> pbEllipseUnit(MP radial, MP angular, MP pi) {
+    MP radius = sqrt(radial), angle = MP(2) * pi * angular;
     return {radius * cos(angle), radius * sin(angle)};
 }
 inline MP pbCompleteIntensity(MP alpha, MP splitting, MP logRatio, MP mu, MP z, MP pi) {
@@ -172,7 +167,7 @@ struct MPBoundaryResult {
 inline MPBoundaryResult mpBoundaryVeto(MPBudget &budget, MPGeometry &g,
                                        const MPBoundaryProof &proof,
                                        const tmdshower::SavedPBPrefix &saved,
-                                       const incoming::PBTargetDensity &density, const tmdshower::Config &cfg,
+                                       const incoming::DipolePBDensity &density, const tmdshower::Config &cfg,
                                        double V, unsigned seed, const std::string &output) {
     const double xx = saved.chain.xEnd, kx = saved.kx, ky = saved.ky;
     const MP pi = acos(MP(-1)), normPi = mpExact(incoming::pi), sMax = proof.window + proof.epsilon;

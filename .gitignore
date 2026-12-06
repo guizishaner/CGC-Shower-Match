@@ -17,6 +17,7 @@ tables/
 input_tables/
 notes/
 note/
+/scratch/
 *.npy
 *.npz
 *.pdf

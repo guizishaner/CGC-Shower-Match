@@ -16,9 +16,17 @@ from pathlib import Path
 from scipy.special import expit
 from tempfile import TemporaryDirectory
 
-from generator.config import configure, load as config_load, validate
+from generator.config import configure, load, validate
 from generator.hard.coefficients import HardTableCoefficients
-from generator.kernels.four_point import AdaptiveFourPoint, SCHEME as K1_ACCURACY_SCHEME
+from generator.kernels.coordinate import SCHEME as H_COORDINATE_SCHEME
+from generator.kernels.four_point import (
+    CONVERGENCE,
+    CUTS,
+    H_QUADRATURE_SCHEME,
+    AdaptiveFourPoint,
+    HighFourPoint,
+    kernel_recipe,
+)
 from generator.programs import environment
 from generator.tables import (
     H_AXES,
@@ -34,10 +42,11 @@ from generator.tables import (
 )
 from generator.tables.read import (
     ERROR_FIELDS,
+    HardTables,
     H_QUINTIC_INTERPOLATION,
     InelasticInterpolation,
     PANEL_FILE,
-    SCHEME as SINGLE_SCHEME,
+    S_INTERPOLATION_SCHEME,
     axis_map,
     hard_pdf_matches,
     link_or_copy,
@@ -133,17 +142,9 @@ def assemble_panels(entries, parts, bundle):
 
 
 STORED_AXES = {"S": S_AXES, "H": H_GEOMETRY_AXES}
-
-
 S_DTYPE = [(name, "<f8") for name in ("Born", "Nq", "Nq_error", "Ng", "Ng_error")]
-
-
 S_CELL_DTYPE = [(name, "<f8") for name in S_FIELDS]
-
-
 NODE_DTYPES = {"S": S_DTYPE, "H": H_INELASTIC_DTYPE}
-
-
 CELL_DTYPES = {"S": S_CELL_DTYPE, "H": H_CELL_DTYPE}
 
 
@@ -173,9 +174,6 @@ def h_slices(axes, rank, shards):
 
 
 def fill_h_slices(grid, centers, rank, shards, target, four_point):
-    from generator.kernels.four_point import CONVERGENCE
-    from generator.kernels.four_point import CUTS
-
     p, q, phi, x = grid_axes(grid, "H", centers)
     lo, hi = h_slices((p, q, phi, x), rank, shards)
     shape = (hi - lo, len(q), len(phi))
@@ -242,8 +240,6 @@ def fill_rank(config, build, grid, rank, shards, output, *, kinds=tuple(STORED_A
     four_point = None
     if "H" in kinds:
         if high_h:
-            from generator.kernels.four_point import HighFourPoint
-
             four_point = HighFourPoint(config)
         else:
             four_point = AdaptiveFourPoint(config)
@@ -345,8 +341,6 @@ def assemble_kind(grid, kind, parts, scratch, bundle, *, grouped=False):
 
 
 RELEASE = Path(__file__).resolve().parents[2]
-
-
 AXES = {"S": S_AXES, "H": H_AXES}
 
 
@@ -532,8 +526,6 @@ def make_manifest(plan, pdf):
 
 def check_reused_tables(plan):
     """Validate the inclusive table reused when building a new H grid."""
-    from generator.tables.read import HardTables
-
     source = Path(plan["reuse_s"])
     config = plan["config"]
     metadata = read_bundle(source, config)
@@ -578,8 +570,6 @@ def merge_h_quadrature(parts, plan):
             groups[name]["above_acceptance"] = above_acceptance
     out = dict(scheme=plan["H_quadrature_scheme"], relative_to_finite_inelastic=relative, **groups)
     if high:
-        from generator.kernels.four_point import CONVERGENCE
-
         out["relative_to_finite_inelastic"] = min(relative, CONVERGENCE)
         out.update(kernel_recipe_sha256=high, convergence_acceptance=CONVERGENCE)
     return out
@@ -623,7 +613,7 @@ def publish(work, plan, dest):
                 manifest["S_interpolation"] = reused["S_interpolation"]
             elif plan.get("S_panels"):
                 assemble_panels(plan["S_panels"], parts, bundle)
-                manifest["S_interpolation"] = SINGLE_SCHEME
+                manifest["S_interpolation"] = S_INTERPOLATION_SCHEME
             manifest["H_quadrature"] = h_quadrature
             (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n",
                                                   encoding="utf-8")
@@ -659,7 +649,7 @@ def build_tables(config_path, grid_path, output=None, *, q0_sq=None, stage="all"
         raise ValueError("--rank is only used by --stage worker")
     if workers != 1 and stage != "all":
         raise ValueError("--workers is available for the local all stage")
-    config = config_load(config_path)
+    config = load(config_path)
     configure(config)
     if q0_sq is not None:
         config["target"]["gbw"]["Q0_sq_GeV2"] = q0_sq
@@ -676,14 +666,11 @@ def build_tables(config_path, grid_path, output=None, *, q0_sq=None, stage="all"
     if dest.exists():
         raise FileExistsError(f"Choose a new table directory: {dest}")
     work = dest.with_name(f".{dest.name}.parts")
-    plan = dict(format_version=TABLE_FORMAT_VERSION, H_quadrature_scheme=K1_ACCURACY_SCHEME,
+    plan = dict(format_version=TABLE_FORMAT_VERSION, H_quadrature_scheme=H_QUADRATURE_SCHEME,
                 config=config, grid=grid, shards=shards)
     if high_h:
-        from generator.kernels.coordinate import SCHEME as H_SCHEME
-        from generator.kernels.four_point import kernel_recipe
-
         plan["H_kernel"] = kernel_recipe()
-        plan["H_quadrature_scheme"] = H_SCHEME
+        plan["H_quadrature_scheme"] = H_COORDINATE_SCHEME
     if reuse_s is not None:
         source = Path(reuse_s).resolve()
         metadata = json.loads((source / "manifest.json").read_bytes())

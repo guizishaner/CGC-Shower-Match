@@ -8,6 +8,7 @@ from decimal import Decimal as D
 from pathlib import Path
 
 from generator.analysis.observables import counts, read_fragment
+from generator.files import kv, table
 from generator.events.partons import (
     P4,
     assert_strings,
@@ -15,18 +16,12 @@ from generator.events.partons import (
     close_beam,
     counts_of_colours,
     lightcone,
-    remaining as parton_remaining,
-    row as parton_row,
+    remaining,
+    row,
     short_string_bound,
     total,
     totals_gate,
 )
-
-tab = lambda p: list(csv.DictReader(Path(p).open(), delimiter="\t"))
-
-
-kv = lambda p: dict(csv.reader(Path(p).open(), delimiter="\t"))
-
 
 FIELDS = [
     "index",
@@ -48,11 +43,7 @@ FIELDS = [
 ]
 
 
-def save(p, x):
-    Path(p).write_text(json.dumps(x, indent=2, allow_nan=False) + "\n")
-
-
-def table(p, rows, fields=None):
+def write_table(p, rows, fields=None):
     with Path(p).open("x", newline="") as f:
         w = csv.DictWriter(
             f,
@@ -71,7 +62,7 @@ def call(args, log, timeout=600):
             list(map(str, args)), stdout=f, stderr=subprocess.STDOUT, timeout=timeout
         )
     if q.returncode:
-        raise RuntimeError("Native integration refusal " + str(log))
+        raise RuntimeError("Native program failed, see " + str(log))
 
 
 def call_pb(args, log):
@@ -147,22 +138,20 @@ def call_pb(args, log):
                 raise RuntimeError("PB continuation remains unresolved; no event was discarded")
     for name in ["ACTIVE.tsv", "PB_history.tsv", "summary.tsv"]:
         (base / name).symlink_to(chosen / name)
-    save(
-        base / "CONTINUATION.json",
-        dict(
-            status="PASS_EXACT_PB_NUMERICAL_CONTINUATION",
-            chosen=str(chosen),
-            retained_trace=str(trace),
-            no_new_hard_draw=True,
-            no_forced_no_emission=True,
-        ),
+    continuation = dict(
+        status="PASS_EXACT_PB_NUMERICAL_CONTINUATION",
+        chosen=str(chosen),
+        retained_trace=str(trace),
+        no_new_hard_draw=True,
+        no_forced_no_emission=True,
     )
+    (base / "CONTINUATION.json").write_text(json.dumps(continuation, indent=2, allow_nan=False) + "\n")
 
 
 def convert_native(input_rows, folder, meta):
     real = [r for r in input_rows if not r["origin"].startswith("remnant_")]
-    full = tab(folder / "after.tsv")
-    links = {int(r["final"]): r for r in tab(folder / "roots.tsv")}
+    full = table(folder / "after.tsv")
+    links = {int(r["final"]): r for r in table(folder / "roots.tsv")}
     out = []
     for r in full:
         if r["final"] != "1":
@@ -202,12 +191,13 @@ def convert_native(input_rows, folder, meta):
     return out, m, summary
 
 
-def run_pb(native, hard_original, prepared, active, meta, folder, plan, seed):
+def run_pb(native, prepared, active, meta, folder, plan, seed):
     """Use production PB recoil with two colourless-inclusive momentum budgets."""
     folder.mkdir()
+    hard_original = prepared["real"]
     reserved = active[len(hard_original):] + close_beam(active, meta)
     e, x, y, z = total(reserved)
-    hold = parton_row(3, "reserved_fake_momenta", 22, 0, 0, (e, x, y, z),
+    hold = row(3, "reserved_fake_momenta", 22, 0, 0, (e, x, y, z),
                (e * e - x * x - y * y - z * z).sqrt())
     hard = [dict(p, recoil_group="hard_descendants") for p in hard_original]
     frozen = hard + [dict(hold, recoil_group="fixed")]
@@ -217,7 +207,7 @@ def run_pb(native, hard_original, prepared, active, meta, folder, plan, seed):
     check_rows = frozen + [dict(r, recoil_group="budget") for r in budget]
     totals_gate(check_rows)
     path = folder / "INPUT.tsv"
-    table(path, check_rows, FIELDS + ["recoil_group"])
+    write_table(path, check_rows, FIELDS + ["recoil_group"])
     pmeta = folder / "PB_META.txt"
     original_meta = prepared["meta"]
     cap = original_meta["cap"]
@@ -226,7 +216,7 @@ def run_pb(native, hard_original, prepared, active, meta, folder, plan, seed):
     pb = folder / "PB"
     pb.mkdir()
     call_pb([native / "pb_recoil", path, pmeta, plan["parameters"], pb, "full"], folder / "PB.log")
-    result = tab(pb / "ACTIVE.tsv")
+    result = table(pb / "ACTIVE.tsv")
     closure, shell = totals_gate(result)
     moved = [r for r in result if r["origin"] == "hard"]
     radiated = [r for r in result if r["origin"] == "PB_real"]
@@ -250,21 +240,18 @@ def run_pb(native, hard_original, prepared, active, meta, folder, plan, seed):
 def shower_inputs(folder, active, meta, radiated, cap, companion):
     folder.mkdir()
     data = folder / "ACTIVE.tsv"
-    table(data, active, FIELDS)
+    write_table(data, active, FIELDS)
     other_p, other_m, other_x, other_y = lightcone(*total(radiated))
     initial_plus = sum((D(str(p["E"])) + D(str(p["pz"])) for p in active if p["origin"] == "hard"), D(0))
-    # After H-only PB the same calculation used by production supplies the post-boost x_p.
-    if "projectile_plus" in meta:
-        initial_plus = D(str(meta["projectile_plus"]))
     closing = close_beam(active, meta)
-    parton_remaining(active + closing + radiated)
+    remaining(active + closing + radiated)
     state = dict(meta, cap=cap, companion=companion, projectile_plus=initial_plus, kick_x=0, kick_y=0,
                  unobserved_plus=other_p, unobserved_minus=other_m, unobserved_x=other_x, unobserved_y=other_y,
                  endpoint_energy=closing[0]["E"], endpoint_pz=closing[0]["pz"], probe_floor=0.)
     metadata = folder / "META.tsv"
-    table(metadata, [state])
+    write_table(metadata, [state])
     threshold = folder / "PROFILES.tsv"
-    table(threshold, [dict(pdg=i, threshold=0.) for i in [21, *range(1, 6), *range(-5, 0)]])
+    write_table(threshold, [dict(pdg=i, threshold=0.) for i in [21, *range(1, 6), *range(-5, 0)]])
     return data, metadata, threshold, state
 
 
@@ -273,7 +260,7 @@ def evolve(native, inputs, folder, plan, seed, mode, *, floor=0., force=None):
     data, meta, threshold, state = inputs
     if floor or force is not None:
         meta = folder / "PROBE_META.tsv"
-        table(meta, [dict(state, probe_floor=floor, companion=force if force is not None else state["companion"])])
+        write_table(meta, [dict(state, probe_floor=floor, companion=force if force is not None else state["companion"])])
     env = plan["environment"]
     call([native / "native_if", data, meta, "ORIGINAL_SEED", threshold, folder, seed,
                 env["PYTHIA8DATA"], env["LHAPDF_DATA_PATH"], mode, plan["parameters"]], folder / "native.log")
@@ -281,7 +268,7 @@ def evolve(native, inputs, folder, plan, seed, mode, *, floor=0., force=None):
 
 
 def first_step(folder):
-    committed = [r for r in tab(folder / "clocks.tsv") if r["committed"] == "1"]
+    committed = [r for r in table(folder / "clocks.tsv") if r["committed"] == "1"]
     if not committed:
         return "NONE", 0.
     return committed[0]["family"], float(committed[0]["scale"])
@@ -295,13 +282,13 @@ def primordial(native, visible, radiated, folder, plan, seed):
     event = ledger + budget_rows(ledger)
     totals_gate(event)
     pinput = folder / "PRIMORDIAL_INPUT.tsv"
-    table(pinput, event, FIELDS)
+    write_table(pinput, event, FIELDS)
     prim = folder / "primordial"
     prim.mkdir()
     xml = plan["environment"]["PYTHIA8DATA"]
     call([native / "endstage", pinput, plan["fragmentation"], prim, seed + 50, xml, "primordial-fake"],
                prim / "native.log")
-    boosted = tab(prim / "ACTIVE.tsv")
+    boosted = table(prim / "ACTIVE.tsv")
     totals_gate(boosted)
     roots = [dict(p, origin=root["origin"]) for p, root in zip(boosted[:len(visible)], visible, strict=True)]
     return roots, boosted[len(visible):]
@@ -311,20 +298,20 @@ def gluon_fsr(native, visible, folder, plan, seed):
     """Evolve the observed gluon and its descendants on its closed string."""
     folder.mkdir()
     source = folder / "partons.tsv"
-    table(source, [dict(p, case="gluon", seed=seed) for p in visible],
+    write_table(source, [dict(p, case="gluon", seed=seed) for p in visible],
                 FIELDS + ["case", "seed"])
     call([native / "gluon_fsr", source, plan["parameters"], folder,
                 plan["environment"]["PYTHIA8DATA"]], folder / "native.log")
-    result, = tab(folder / "summary.tsv")
+    result, = table(folder / "summary.tsv")
     count = int(result["accepted_F"])
-    return (tab(folder / "gluon.tsv") if count else visible), count
+    return (table(folder / "gluon.tsv") if count else visible), count
 
 
 def fragment(native, visible, unobserved, folder, plan, seed, history):
     assert_strings(visible)
     totals_gate(visible + unobserved)
     source = folder / "LUND_INPUT.tsv"
-    table(source, visible, FIELDS)
+    write_table(source, visible, FIELDS)
     xml = plan["environment"]["PYTHIA8DATA"]
     records = []
     for rep in range(plan["fragments"]):
@@ -343,7 +330,7 @@ def fragment(native, visible, unobserved, folder, plan, seed, history):
                                 kind="LUND_THRESHOLD", observable_upper=short_string_bound(visible, measurement)))
             continue
         observed, physical, numerical = read_fragment(lund, plan["measurement"])
-        finals = [r for r in tab(lund / "full_event.tsv") if r["final"] == "1"]
+        finals = [r for r in table(lund / "full_event.tsv") if r["final"] == "1"]
         closure, shell = totals_gate(finals + unobserved)
         physical.update(closure=max(float(physical["closure"]), closure),
                         shell=max(float(physical["shell"]), shell))

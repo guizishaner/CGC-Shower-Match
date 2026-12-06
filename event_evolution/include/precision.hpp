@@ -1,10 +1,9 @@
 #pragma once
 
-// Evaluate the PB recoil budget at multiprecision close to a phase-space boundary.
+// Evaluate the common-recoil and beam-budget map at 200 decimal digits close to a
+// phase-space boundary.
 #include "parameters.hpp"
-// High-precision evaluation of the common-recoil and beam-budget map.
 #include <boost/multiprecision/cpp_dec_float.hpp>
-#include <deque>
 using MP = boost::multiprecision::number<boost::multiprecision::cpp_dec_float<200>,
                                          boost::multiprecision::et_off>;
 inline MP mpExact(double d) {

@@ -1,18 +1,10 @@
 """Measure hadron spectra and pair observables."""
 
-import csv
 import math
 from bisect import bisect_right
 from pathlib import Path
 
-def table(path):
-    with Path(path).open() as stream:
-        return list(csv.DictReader(stream, delimiter="\t"))
-
-
-def kv(path):
-    with Path(path).open() as stream:
-        return dict(csv.reader(stream, delimiter="\t"))
+from generator.files import kv, table
 
 
 def valid_angular_bins(edges):

@@ -7,9 +7,17 @@ import numpy as np
 from pathlib import Path
 
 from generator.config import configure, root_s, settings
-from generator.events.densities import density_mp as densities_density_mp
-from generator.events.phase_space import support as geometry_support
-from generator.events.proposals import SamplerD, density_mp as born_density_mp, sample_born
+from generator.events.densities import density_mp
+from generator.events.phase_space import support
+from generator.events.proposals import (
+    SamplerD,
+    born_density,
+    born_density_mp,
+    pair_density,
+    pair_variables,
+    sample_born,
+    sample_born_window,
+)
 
 def shower_seeds(seed):
     """Return the established hard-draw and shower stream addresses."""
@@ -30,6 +38,43 @@ def shower_seeds(seed):
     raise ValueError("First-stage seed does not address a configured hard draw")
 
 
+def born_point(rng, draw, pdf):
+    """Draw one Born point; return its momenta, its proposal variables and its proposal density."""
+    values = draw(rng, 1)
+    p, y, phi = map(float, [values["pT"][0], values["y"][0], values["overall_phi"][0]])
+    with mp.workdps(110):
+        density = pdf(p, y)
+    point = dict(x=p * math.exp(y) / root_s(), p=[p * math.cos(phi), p * math.sin(phi)])
+    variables = dict(
+        pT=p,
+        y=y,
+        overall_phi=phi,
+        radial_component=int(values["radial_component"][0]),
+        rapidity_broad=bool(values["rapidity_broad"][0]),
+    )
+    return point, variables, density
+
+
+def pair_point(rng, draw, pdf):
+    """Draw one real-emission pair; return its momenta, proposal variables and proposal density."""
+    raw = draw(rng, 1)
+    variables = {k: str(v[0]) if k == "selected_proposal" else float(v[0]) for k, v in raw.items()}
+    if not bool(support(variables)):
+        raise ArithmeticError("Proposal left physical support")
+    with mp.workdps(110):
+        density = pdf(variables)
+    p, q, y, t, phi0, phi = [
+        variables[k] for k in ["pT1", "pT2", "y1", "y2", "overall_phi", "delta_phi_qg"]
+    ]
+    point = dict(
+        x1=p * math.exp(y) / root_s(),
+        x2=q * math.exp(t) / root_s(),
+        p1=[p * math.cos(phi0), p * math.sin(phi0)],
+        p2=[q * math.cos(phi0 + phi), q * math.sin(phi0 + phi)],
+    )
+    return point, variables, density
+
+
 def bank(config, model_path):
     configure(config)
     sampling = config["sampling"]
@@ -37,11 +82,6 @@ def bank(config, model_path):
     cuts = {"B": [], "H": []}
     labels = {"B": "physical_Born_full_mixture", "H": "unchanged_validated_protected_D"}
     if sampling["method"] == "hard_pt_window":
-        from generator.events.proposals import born_density
-        from generator.events.proposals import sample_born_window
-        from generator.events.proposals import pair_density
-        from generator.events.proposals import pair_variables
-
         born_draw, born_pdf = sample_born_window, born_density
         pair_draw, pair_pdf = pair_variables, pair_density
         low, high = sampling["hard_pt_GeV"]
@@ -54,7 +94,7 @@ def bank(config, model_path):
         pair_draw = sampler.variables
 
         def pair_pdf(variables):
-            return densities_density_mp(variables, sampler.model)
+            return density_mp(variables, sampler.model)
     tasks = []
     for category, total in [
         ("B", sampling["s_events"]),
@@ -74,43 +114,10 @@ def bank(config, model_path):
                 ]
                 rng = np.random.default_rng(np.random.SeedSequence(sequence))
                 if category == "B":
-                    values = born_draw(rng, 1)
-                    p, y, phi = map(
-                        float, [values["pT"][0], values["y"][0], values["overall_phi"][0]]
-                    )
-                    with mp.workdps(110):
-                        density = born_pdf(p, y)
-                    point = dict(
-                        x=p * math.exp(y) / root_s(), p=[p * math.cos(phi), p * math.sin(phi)]
-                    )
-                    variables = dict(
-                        pT=p,
-                        y=y,
-                        overall_phi=phi,
-                        radial_component=int(values["radial_component"][0]),
-                        rapidity_broad=bool(values["rapidity_broad"][0]),
-                    )
+                    point, variables, density = born_point(rng, born_draw, born_pdf)
                     measure = "dy*d2p"
                 else:
-                    raw = pair_draw(rng, 1)
-                    variables = {
-                        k: str(v[0]) if k == "selected_proposal" else float(v[0])
-                        for k, v in raw.items()
-                    }
-                    if not bool(geometry_support(variables)):
-                        raise ArithmeticError("Proposal left physical support")
-                    with mp.workdps(110):
-                        density = pair_pdf(variables)
-                    p, q, y, t, phi0, phi = [
-                        variables[k]
-                        for k in ["pT1", "pT2", "y1", "y2", "overall_phi", "delta_phi_qg"]
-                    ]
-                    point = dict(
-                        x1=p * math.exp(y) / root_s(),
-                        x2=q * math.exp(t) / root_s(),
-                        p1=[p * math.cos(phi0), p * math.sin(phi0)],
-                        p2=[q * math.cos(phi0 + phi), q * math.sin(phi0 + phi)],
-                    )
+                    point, variables, density = pair_point(rng, pair_draw, pair_pdf)
                     measure = "dy1*d2p1*dy2*d2p2"
                 if not density > 0 or not mp.isfinite(density):
                     raise ArithmeticError("Proposal density must be finite and positive")
@@ -149,8 +156,6 @@ def retain(index, population, count):
 
 def stratify_h(tasks, sampling):
     """Cover the extended hard window with four disjoint normalized proposals."""
-    from generator.events.proposals import pair_density
-    from generator.events.proposals import pair_variables
 
     split, high = sampling["hard_pt_GeV"]
     low, upper = sampling["h_pt_GeV"]
@@ -190,7 +195,7 @@ def stratify_h(tasks, sampling):
                 rng = np.random.default_rng(np.random.SeedSequence(sequence))
                 raw = pair_variables(rng, 1, limits, radial_flat=flat)
                 variables = {k: str(v[0]) if k == "selected_proposal" else float(v[0]) for k, v in raw.items()}
-                if not bool(geometry_support(variables)):
+                if not bool(support(variables)):
                     raise ArithmeticError(f"The {name} proposal left physical support")
                 p, q, y, eta, phi, delta = (variables[k] for k in
                     ("pT1", "pT2", "y1", "y2", "overall_phi", "delta_phi_qg"))

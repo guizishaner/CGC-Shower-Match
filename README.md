@@ -5,9 +5,13 @@ PYTHIA showering, small-x PB evolution, and Lund fragmentation.
 
 ## Setup
 
-The simulation runs on Linux with a C++17 compiler, CMake, PYTHIA **8.318**,
-LHAPDF **6.5.6** with its Python bindings, and Python **3.10+**. Install the
-NNPDF40MC_nlo_as_01180 PDF set, member 0, in your LHAPDF data directory.
+The simulation runs on Linux with a C++17 compiler, CMake **3.16+** (required by
+event_evolution/kernels/CMakeLists.txt), PYTHIA **8.318**, LHAPDF **6.5.6** with its
+Python bindings, and Python **3.10+**. Install the NNPDF40MC_nlo_as_01180 PDF set,
+member 0, in your LHAPDF data directory.
+
+This version was tested with GCC 13.3.0, CMake 3.28.3, Python 3.12.3, numpy 2.5.5,
+scipy 1.18.1, numba 0.68.1, mpmath 1.4.1 and matplotlib 3.11.2.
 
 Install the Python package and set the locations for your installation.
 

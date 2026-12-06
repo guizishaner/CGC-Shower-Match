@@ -1,7 +1,7 @@
-// Evolve large-x ISR and final-state radiation on the common hard event.
+// Evolve large-x ISR and final-state radiation on the common hard event with the native
+// PYTHIA SpaceShower/TimeShower scheduler, for any CGC multiplicity. The virtual target
+// remains an explicit physical boundary outside native ISR.
 #include "parameters.hpp"
-// Public native SpaceShower/TimeShower scheduler for arbitrary CGC multiplicity.
-// The virtual target remains an explicit physical boundary outside native ISR.
 #include "Pythia8/Pythia.h"
 #include "Pythia8/ShowerModel.h"
 #include "LHAPDF/LHAPDF.h"
@@ -227,13 +227,8 @@ struct Hook : UserHooks {
         double correction = 0;
         try {
             correction = cgc8::closeFSRRoundoff(closed, old);
-        } catch (const std::runtime_error &error) {
+        } catch (const cgc8::ProjectionRefused &error) {
             const std::string reason = error.what();
-            if (reason != "Native FSR mismatch exceeds numerical projection support" &&
-                reason != "Native FSR roundoff correction exceeds declared support" &&
-                reason != "Degenerate native FSR projection" &&
-                reason != "Native FSR roundoff projection did not converge")
-                throw;
             // A later-shower candidate outside the UNCHANGED numerical support
             // cannot be accepted. Use the native veto/rollback mechanism and keep
             // descending the same competition clock, rather than lose the hard point.
@@ -340,120 +335,6 @@ struct Hook : UserHooks {
         fsrLog << parent << '\t' << root.name << '\t' << scaleNow << '\t' << lc << '\t' << decision
                << '\n';
         fsrLog.flush();
-        return decision != "ACCEPT";
-    }
-    bool canVetoISREmission() override {
-        return true;
-    }
-    bool doVetoISREmission(int old, const Event &raw, int) override {
-        if (++calls > 2048)
-            throw std::runtime_error("Original native candidate budget");
-        int mo = -1, si = -1;
-        for (int i = old; i < raw.size(); ++i) {
-            if (raw[i].status() == -41)
-                mo = i;
-            if (raw[i].status() == 43)
-                si = i;
-        }
-        int side = mo == old ? 1 : mo == old + 1 ? 2 : 0;
-        if (side != 1 || si < 0)
-            throw std::runtime_error("Unexpected target/unknown ISR branch");
-        if ((firstQG || (matched && acceptedISR == 0 && acceptedF == 0)) &&
-            (raw[mo].id() != originalIncoming || raw[si].id() != 21)) {
-            log << calls << "\t1\t" << raw[mo].id() << '\t' << originalIncoming << '\t'
-                << raw[si].id() << '\t' << raw[si].scale() << '\t' << raw[si].pT()
-                << "\tOUTSIDE_FIRST_QG_FAMILY\t0\n";
-            log.flush();
-            return true;
-        }
-        Event closed = raw;
-        double correction = 0;
-        try {
-            correction = cgc8::closeISRRoundoff(closed, mo, target);
-        } catch (const std::runtime_error &error) {
-            const std::string reason = error.what();
-            if (firstQG)
-                throw; // Born first executable/rate convention is unchanged.
-            if (reason != "Native FSR mismatch exceeds numerical projection support" &&
-                reason != "Native FSR roundoff correction exceeds declared support" &&
-                reason != "Degenerate native FSR projection" &&
-                reason != "Native FSR roundoff projection did not converge")
-                throw;
-            ++numericalISRVetoes;
-            ++vetoes;
-            dump(raw,
-                 folder + "/NUMERIC_ISR_REJECTED_" + std::to_string(numericalISRVetoes) + ".tsv");
-            std::ofstream proof(folder + "/NUMERIC_ISR_REJECTED_" +
-                                std::to_string(numericalISRVetoes) + ".json");
-            proof << "{\"reason\":\"" << reason << "\",\"scale\":" << std::setprecision(17)
-                  << scaleNow << ",\"old_size\":" << old << "}\n";
-            int child = raw[mo].daughter1() == si ? raw[mo].daughter2() : raw[mo].daughter1();
-            Vec4 sum;
-            for (int i = 5; i < raw.size(); ++i)
-                if (raw[i].isFinal())
-                    sum += raw[i].p();
-            double rr = residual(sum - raw[mo].p() - target) / norm(sum);
-            log << calls << '\t' << side << '\t' << raw[mo].id() << '\t' << raw[child].id() << '\t'
-                << raw[si].id() << '\t' << raw[si].scale() << '\t' << raw[si].pT()
-                << "\tNUMERICAL_CLOSURE_VETO\t" << rr << '\n';
-            log.flush();
-            return true;
-        }
-        const Event &e = closed;
-        ++isrRoundoffCalls;
-        maxISRRoundoff = std::max(maxISRRoundoff, correction);
-        Vec4 rawSum;
-        for (int i = 5; i < raw.size(); ++i)
-            if (raw[i].isFinal())
-                rawSum += raw[i].p();
-        double rawResidual = residual(rawSum - raw[mo].p() - target) / norm(rawSum);
-        isrRoundoffLog << isrRoundoffCalls << '\t' << old << '\t' << rawResidual << '\t'
-                       << correction << '\t' << (rawResidual <= 1e-12) << '\n';
-        isrRoundoffLog.flush();
-        if (rawResidual > 1e-12 || correction > 1e-10) {
-            dump(raw, folder + "/ISR_raw_" + std::to_string(isrRoundoffCalls) + ".tsv");
-            dump(e, folder + "/ISR_projected_" + std::to_string(isrRoundoffCalls) + ".tsv");
-        }
-        int child = e[mo].daughter1() == si ? e[mo].daughter2() : e[mo].daughter1();
-        Vec4 sum;
-        HP P = 0, M = 0, X = 0, Y = 0;
-        for (int i = 0; i < e.size(); ++i)
-            if (e[i].isFinal()) {
-                sum += e[i].p();
-                auto p = frame(e[i].p(), -y);
-                P += exact(p.e()) + exact(p.pz());
-                M += exact(p.e()) - exact(p.pz());
-                X += exact(p.px());
-                Y += exact(p.py());
-            }
-        double rr = residual(sum - e[mo].p() - target) / norm(sum), qt = e[si].pT();
-        if (rr > 1e-12)
-            throw std::runtime_error("Native physical candidate momentum gate");
-        auto th = threshold.find(e[mo].id());
-        if (qt >= parameters().number("Q_stop_I") && qt <= cap && th == threshold.end())
-            throw std::runtime_error("Native ancestor has no explicit beam-budget profile");
-        if (P <= 0)
-            throw std::runtime_error("Candidate has no real plus");
-        HP E = (P + M) / 2, Z = (P - M) / 2;
-        E = sqrt(E * E + 2 * (exact(kx) * X + exact(ky) * Y) + exact(kx) * exact(kx) +
-                 exact(ky) * exact(ky));
-        P = E + Z;
-        M = E - Z;
-        std::string decision = births.size() + acceptedF >= size_t(limit)    ? "EMISSION_LIMIT_VETO"
-                               : qt < parameters().number("Q_stop_I")        ? "BIRTH_FLOOR_VETO"
-                               : qt > cap                                    ? "BIRTH_CAP_VETO"
-                               : !budgetAvailable(P, M, X, Y, e[mo].id()) ? "INCLUSIVE_BUDGET_VETO"
-                                                                             : "ACCEPT";
-        log << calls << '\t' << side << '\t' << e[mo].id() << '\t' << e[child].id() << '\t'
-            << e[si].id() << '\t' << e[si].scale() << '\t' << qt << '\t' << decision << '\t' << rr
-            << '\n';
-        log.flush();
-        dump(e, folder + "/candidate_" + std::to_string(calls) + ".tsv");
-        if (decision == "ACCEPT") {
-            births.push_back({si, e[si].scale(), qt});
-            origin[si] = {parameters().number("Q_stop_I"), e[si].scale(), qt, "large_ISR", si};
-        } else
-            ++vetoes;
         return decision != "ACCEPT";
     }
 };
@@ -699,6 +580,50 @@ bool commitHardISR(SimpleSpaceShower& shower, Event& e, Pythia& p, Hook& hook) {
     return record("ACCEPT", qt, closure, dm, dt, dphi);
 }
 
+// PYTHIA settings of the joint ISR and FSR evolution, the common coupling and the user settings.
+void configureShowers(Pythia &p) {
+    auto set = [&](std::string s) {
+        if (!p.readString(s))
+            throw std::runtime_error("Setting refused: " + s);
+    };
+    for (auto s : {"Beams:frameType = 5",
+                   "PartonLevel:MPI = off",
+                   "PartonLevel:FSR = off",
+                   "PartonLevel:ISR = on",
+                   "PartonLevel:Remnants = off",
+                   "HadronLevel:all = off",
+                   "Check:event = off",
+                   "BeamRemnants:primordialKT = off",
+                   "SpaceShower:dipoleRecoil = on",
+                   "SpaceShower:MEcorrections = off",
+                   "SpaceShower:QEDshowerByQ = off",
+                   "SpaceShower:QEDshowerByL = off",
+                   "SpaceShower:weakShower = off",
+                   "SpaceShower:samePTasMPI = off",
+                   "SpaceShower:pTmaxMatch = 1",
+                   "Init:showChangedSettings = off",
+                   "Init:showChangedParticleData = off",
+                   "Next:numberShowInfo = 0",
+                   "Next:numberShowProcess = 0",
+                   "Next:numberShowEvent = 0"})
+        set(s);
+    for (auto s : {"PartonLevel:FSR = on", "TimeShower:MEcorrections = off",
+                   "TimeShower:QEDshowerByQ = off", "TimeShower:QEDshowerByL = off",
+                   "TimeShower:QEDshowerByGamma = off",
+                   "TimeShower:globalRecoil = off", "TimeShower:pTmaxMatch = 1"})
+        set(s);
+    set("SpaceShower:pTmin = " + cgcSetting(parameters().number("Q_stop_I")));
+    set("TimeShower:pTmin = " + cgcSetting(parameters().number("Q_stop_F")));
+    configureNativeCoupling(p);
+    verifyNativeCoupling(p);
+    for (int id = 1; id <= 3; ++id)
+        set(std::to_string(id) + ":m0 = 0.");
+    set("4:m0 = " + cgcSetting(parameters().number("shower_charm_mass_GeV")));
+    set("5:m0 = " + cgcSetting(parameters().number("shower_bottom_mass_GeV")));
+    for (auto s : parameters().pythiaSettings)
+        set(s);
+}
+
 int main(int argc, char **argv) {
     try {
         if (argc != 11)
@@ -757,47 +682,8 @@ int main(int argc, char **argv) {
         hook->endpointPz = std::stod(meta.at("endpoint_pz"));
         hook->matched = matched;
         Pythia p(argv[7], false);
-        auto set = [&](std::string s) {
-            if (!p.readString(s))
-                throw std::runtime_error("Setting refused: " + s);
-        };
-        for (auto s : {"Beams:frameType = 5",
-                       "PartonLevel:MPI = off",
-                       "PartonLevel:FSR = off",
-                       "PartonLevel:ISR = on",
-                       "PartonLevel:Remnants = off",
-                       "HadronLevel:all = off",
-                       "Check:event = off",
-                       "BeamRemnants:primordialKT = off",
-                       "SpaceShower:dipoleRecoil = on",
-                       "SpaceShower:MEcorrections = off",
-                       "SpaceShower:QEDshowerByQ = off",
-                       "SpaceShower:QEDshowerByL = off",
-                       "SpaceShower:weakShower = off",
-                       "SpaceShower:samePTasMPI = off",
-                       "SpaceShower:pTmaxMatch = 1",
-                       "Init:showChangedSettings = off",
-                       "Init:showChangedParticleData = off",
-                       "Next:numberShowInfo = 0",
-                       "Next:numberShowProcess = 0",
-                       "Next:numberShowEvent = 0"})
-            set(s);
-        for (auto s : {"PartonLevel:FSR = on", "TimeShower:MEcorrections = off",
-                       "TimeShower:QEDshowerByQ = off", "TimeShower:QEDshowerByL = off",
-                       "TimeShower:QEDshowerByGamma = off",
-                       "TimeShower:globalRecoil = off", "TimeShower:pTmaxMatch = 1"})
-            set(s);
+        configureShowers(p);
         const double isrStop = parameters().number("Q_stop_I");
-        set("SpaceShower:pTmin = " + cgcSetting(isrStop));
-        set("TimeShower:pTmin = " + cgcSetting(parameters().number("Q_stop_F")));
-        configureNativeCoupling(p);
-        verifyNativeCoupling(p);
-        for (int id = 1; id <= 3; ++id)
-            set(std::to_string(id) + ":m0 = 0.");
-        set("4:m0 = " + cgcSetting(parameters().number("shower_charm_mass_GeV")));
-        set("5:m0 = " + cgcSetting(parameters().number("shower_bottom_mass_GeV")));
-        for (auto s : parameters().pythiaSettings)
-            set(s);
         p.setLHAupPtr(lha);
         p.setPDFPtr(pa, pb);
         p.setUserHooksPtr(hook);
@@ -967,7 +853,7 @@ int main(int argc, char **argv) {
                     if (one && accepted + hook->acceptedF == 1)
                         break;
                     if (i + 1 == parameters().integer("isr_trial_limit"))
-                        throw std::runtime_error("Original 2048 native branch budget");
+                        throw std::runtime_error("Native branch budget isr_trial_limit exhausted");
                 }
             }
         }

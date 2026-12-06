@@ -1,8 +1,14 @@
 #pragma once
 
-// Define shower history, emission and veto-trial records and their serialization.
+// Shower history, emission and veto-trial records and their serialization; adaptive
+// quadrature; the hard-recoil and beam-budget momentum map; and the geometry callbacks
+// of the modified PYTHIA showers.
 #include "parameters.hpp"
+#include "Pythia8/Event.h"
+#include "Pythia8/PartonSystems.h"
 #include "Pythia8/Pythia.h"
+#include <algorithm>
+#include <utility>
 #include <functional>
 #include <stdexcept>
 #include <vector>
@@ -24,9 +30,6 @@ struct Chain {
     double seedX = 0, xEnd = 0;
     int idEnd = 0, trials = 0, vetoes = 0;
     std::vector<Emission> emissions, rejections;
-};
-struct KinematicVeto : std::runtime_error {
-    using std::runtime_error::runtime_error;
 };
 using AcceptFn = std::function<bool(const Chain &)>;
 // Candidate records retain the stopping-time prefix for exact continuation.
@@ -78,7 +81,7 @@ inline void writeTrial(std::ostream &out, const std::string &id, const char *sid
 inline double uniform(std::mt19937_64 &rng) {
     return (double(rng() >> 11) + 0.5) / 9007199254740992.;
 }
-// The native PDF supplies the configured heavy-quark masses.
+// Shower masses of the heavy quarks; emitted partons are gluons, so mass() returns 0 for them.
 inline double &charmMass() {
     static double value = 1.3;
     return value;
@@ -87,21 +90,8 @@ inline double &bottomMass() {
     static double value = 4.75;
     return value;
 }
-inline void configureHeavyMasses(double charm, double bottom) {
-    if (!(charm > 0 && bottom > charm && std::isfinite(charm) && std::isfinite(bottom)))
-        throw std::runtime_error("Invalid PDF heavy-flavor masses");
-    charmMass() = charm;
-    bottomMass() = bottom;
-}
 inline double mass(int id) {
     return std::abs(id) == 4 ? charmMass() : std::abs(id) == 5 ? bottomMass() : 0.;
-}
-inline int charge3(int id) {
-    if (id == 21)
-        return 0;
-    if (std::abs(id) > 5)
-        throw std::runtime_error("Unsupported flavor");
-    return (id > 0 ? 1 : -1) * (std::abs(id) % 2 == 0 ? 2 : -1);
 }
 inline Emission makeEmission(int b, int a, int c, int side, double x, double z, double scale,
                              double qx, double qy, double rootS) {
@@ -162,13 +152,7 @@ inline double integrate(const std::function<double(double)> &f, double a, double
 } // namespace incoming
 
 // Map hard and beam-budget momenta while preserving four-momentum and on-shell masses.
-#include "Pythia8/Pythia.h"
-#include <algorithm>
-#include <cmath>
-#include <stdexcept>
-#include <vector>
-
-// Physical CGC adapter; no shower probability or event weight is defined here.
+// No shower probability or event weight is defined here.
 namespace cgc8 {
 struct Leg {
     Pythia8::Vec4 p;
@@ -352,9 +336,6 @@ inline bool closeBeamBudget(std::vector<BeamBudgetLeg> &a, std::vector<BeamBudge
 } // namespace cgc8
 
 // Geometry callbacks for the shared SimpleSpaceShower and SimpleTimeShower.
-#include "Pythia8/Event.h"
-#include "Pythia8/PartonSystems.h"
-#include <utility>
 
 bool cgcHardRecoilInstalled();
 std::pair<double, double> cgcHardRecoilPair(const Pythia8::Event&, int);

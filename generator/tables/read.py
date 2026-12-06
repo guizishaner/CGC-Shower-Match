@@ -32,12 +32,8 @@ from generator.tables import (
 )
 
 ERROR_FIELDS = (None, "Nq_error", "Ng_error")
-
-
 PANEL_FILE = "single_inclusive_panels.npz"
-
-
-SCHEME = "mapped_cubic_with_local_panels_v1"
+S_INTERPOLATION_SCHEME = "mapped_cubic_with_local_panels_v1"
 
 
 def axis_map(p, x, xb):
@@ -48,7 +44,7 @@ def panel_files(metadata):
     scheme = metadata.get("S_interpolation")
     if scheme is None:
         return ()
-    if scheme != SCHEME:
+    if scheme != S_INTERPOLATION_SCHEME:
         raise ValueError(f"Unsupported S interpolation scheme {scheme!r}")
     return (PANEL_FILE,)
 
@@ -313,10 +309,8 @@ def read_bundle(directory, config):
         # A change of DPS reference is a local analytic shift in H.
         # The hard lookup still checks all other table inputs exactly.
         run_hard = dict(run_hard, mu0_GeV=table_hard["mu0_GeV"])
-    expected = {"hard": run_hard}
-    for key, value in expected.items():
-        if metadata.get(key) != value:
-            raise ValueError(f"Table {key} differs from the requested run")
+    if metadata.get("hard") != run_hard:
+        raise ValueError("Table hard differs from the requested run")
     for key in ("working_digits", "decimal_digits", "event_relative", "tensor_orders"):
         if metadata["numerics"][key] != config["numerics"][key]:
             raise ValueError(f"Table hard numerical setting {key} differs from the requested run")
@@ -588,6 +582,12 @@ class HardTables:
         return kind, X, coords
 
     def evaluate(self, draw):
+        """Return target X and the coefficient, or None outside physical support.
+
+        Interpolate the saved table first. Missing coverage or insufficient
+        interpolation precision invokes direct evaluation at this point using
+        the table's coefficient definitions; it does not rebuild the table.
+        """
         kind, X, coords = self.coordinates(draw)
         if coords is None:
             return X, None
@@ -636,16 +636,6 @@ class HardTables:
             self.gluon_projectors[flavour] = HardGluonProjection(self.config, gluon_load(), pdf)
         return self.gluon_projectors[flavour]
 
-    def check_draw(self, draw):
-        """Check physical support and grid coverage before starting a production worker."""
-        kind, _, coords = self.coordinates(draw)
-        if coords is not None:
-            try:
-                if draw["pdg"] not in self.flavors:
-                    raise ValueError(f"Missing quark flavour {draw['pdg']}")
-                self.ranges(kind, coords)
-            except ValueError as exc:
-                raise ValueError(f"Hard draw {draw['key']}: {exc}") from exc
 
     def ranges(self, kind, coords):
         if len(coords) != len(self.names[kind]):
@@ -666,7 +656,7 @@ class HardTables:
         ]
         exact = all(len(r) == 1 for r in ranges)
         if not exact and self.version == 1:
-            raise ValueError(f"{kind} off-grid values require midpoint checks. Build a version 2 table.")
+            raise ValueError(f"{kind} off-grid values require midpoint checks. Build a table of format 2 or later.")
         return ranges, exact
 
     def lookup(self, kind, flavor, coords):

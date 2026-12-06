@@ -1,4 +1,4 @@
-"""Analyze one run and publish its spectra."""
+"""Analyze one run and publish its spectra; compare the CP peak window of two runs."""
 
 import math
 import numpy as np
@@ -6,12 +6,15 @@ from collections import Counter
 from pathlib import Path
 
 from generator.analysis.statistics import (
+    PAIR_WIDTH,
+    PAIRS,
+    Z95,
     fields,
     fieller,
     ratio_numerical_bounds,
     stratified_covariance,
 )
-from generator.files import read as events_read, save as events_save
+from generator.files import read, save
 
 def hard_rows(run, plan, draws):
     """Yield each completed hard draw once, with its verified bank index."""
@@ -20,7 +23,7 @@ def hard_rows(run, plan, draws):
     seen = np.zeros(len(draws), dtype=bool)
     folder = run / "events"
     for lane in range(plan["lanes"]):
-        done = events_read(folder / f"{lane:04}.done.json")
+        done = read(folder / f"{lane:04}.done.json")
         journal = folder / f"{lane:04}.jsonl"
         if not journal.is_file():
             raise FileNotFoundError(journal)
@@ -44,11 +47,11 @@ def draw_strata(sampling, draws):
 
 
 def spectrum(run):
-    config = events_read(run / "CONFIG.json")
+    config = read(run / "CONFIG.json")
     measurement = config["measurement"]
     names = fields(measurement)
-    plan = events_read(run / "PREPARED.json")
-    draws = events_read(run / "DRAWS.json")
+    plan = read(run / "PREPARED.json")
+    draws = read(run / "DRAWS.json")
     hard_count = len(draws)
     repeats = config["sampling"].get("counterterm", {}).get("replicates", 0)
     extent = hard_count + repeats
@@ -70,7 +73,7 @@ def spectrum(run):
         shell = max(shell, row["shell"])
     strata = draw_strata(config["sampling"], draws)
     for repeat in range(repeats):
-        row = events_read(run / "counterterms" / f"{repeat:04}.json")
+        row = read(run / "counterterms" / f"{repeat:04}.json")
         index = hard_count + repeat
         values[index], errors[index] = np.asarray(row["values"]) / repeats, np.asarray(row["errors"]) / repeats
         missing_radius += np.asarray(row["missing"]) / repeats
@@ -91,44 +94,42 @@ def spectrum(run):
     covariance = stratified_covariance(values, strata)
     se = np.sqrt(np.maximum(0, np.diag(covariance)))
     sector_results = {}
-    width = math.pi / 12
     trigger = summed[0]
     if not trigger:
         raise ArithmeticError("The signed trigger total is zero")
     for sector, columns in [*components.items(), ("S", components["Sq"] + components["Sg"])]:
         sums = np.asarray([math.fsum(col) for col in columns.T])
-        ratio = sums[3:27] / trigger
-        influence = (columns[:, 3:27] - values[:, :1] * ratio) / (trigger * width)
+        ratio = sums[PAIRS] / trigger
+        influence = (columns[:, PAIRS] - values[:, :1] * ratio) / (trigger * PAIR_WIDTH)
         sector_results[sector] = dict(
             values=sums.tolist(),
             stat_errors=np.sqrt(np.maximum(0, np.diag(stratified_covariance(columns, strata)))).tolist(),
-            CP=(ratio / width).tolist(),
+            CP=(ratio / PAIR_WIDTH).tolist(),
             CP_stat=np.sqrt(np.maximum(0, np.diag(stratified_covariance(influence, strata)))).tolist(),
         )
     trigger_se = se[0]
     trigger_error = radii[0]
-    angular_width = width
     cp = []
     cp_error = []
     cp_radii = []
     cp_fieller = []
     cp_intervals = []
-    for k in range(3, 27):
+    for k in range(PAIRS.start, PAIRS.stop):
         p = summed[k]
         ratio = p / trigger
         var = covariance[k, k] - 2 * ratio * covariance[k, 0] + ratio * ratio * covariance[0, 0]
-        cp.append(ratio / angular_width)
-        cp_error.append(math.sqrt(max(0, var)) / (abs(trigger) * angular_width))
-        radius, interval = ratio_numerical_bounds(trigger, p, trigger_error, radii[k], angular_width)
+        cp.append(ratio / PAIR_WIDTH)
+        cp_error.append(math.sqrt(max(0, var)) / (abs(trigger) * PAIR_WIDTH))
+        radius, interval = ratio_numerical_bounds(trigger, p, trigger_error, radii[k], PAIR_WIDTH)
         cp_radii.append(radius)
         cp_intervals.append(interval)
         bounds = fieller(trigger, p, covariance[0, 0], covariance[k, k], covariance[0, k])
-        cp_fieller.append({name: val / angular_width if name != "kind" else val for name, val in bounds.items()})
+        cp_fieller.append({name: val / PAIR_WIDTH if name != "kind" else val for name, val in bounds.items()})
     summary = dict(
         hard_draws=hard_count, category_draws=dict(expected), **stats, complete_S_plus_H=True,
         negative_weights_kept=True, max_final_closure=closure, max_final_shell=shell,
         trigger=float(trigger), trigger_stat=float(trigger_se), trigger_numerical=float(trigger_error),
-        trigger_resolved_positive_95=bool(trigger > 1.959963984540054 * trigger_se + trigger_error),
+        trigger_resolved_positive_95=bool(trigger > Z95 * trigger_se + trigger_error),
         trigger_numerically_resolved=bool(abs(trigger) > trigger_error),
     )
     result = dict(
@@ -141,14 +142,13 @@ def spectrum(run):
     output = run / "analysis"
     np.testing.assert_allclose(np.asarray(sector_results["S"]["CP"]) + sector_results["H"]["CP"], cp,
                                rtol=2e-10, atol=2e-11)
-    events_save(output / "RESULT.json", result)
+    save(output / "RESULT.json", result)
     return dict(values=values, sums=summed, radii=radii, result=result, strata=strata, config=config,
                 draw_fingerprint=plan["common_kinematics_sha256"], components=components)
 
 
 def window(samples, indices, coefficients):
     """Use paired hard-draw influence rows for the difference of two trigger ratios."""
-    width = math.pi / 12
     values = []
     bounds = []
     influence = []
@@ -159,10 +159,10 @@ def window(samples, indices, coefficients):
         t = sums[0]
         p = float(sums[indices] @ coefficients)
         r = p / t
-        values.append(r / width)
-        bound, _ = ratio_numerical_bounds(t, p, errors[0], errors[indices] @ abs(coefficients), width)
+        values.append(r / PAIR_WIDTH)
+        bound, _ = ratio_numerical_bounds(t, p, errors[0], errors[indices] @ abs(coefficients), PAIR_WIDTH)
         bounds.append(bound)
-        influence.append(((rows[:, indices] @ coefficients) - r * rows[:, 0]) / (t * width))
+        influence.append(((rows[:, indices] @ coefficients) - r * rows[:, 0]) / (t * PAIR_WIDTH))
     keys = samples[0]["strata"]
     pair = np.column_stack(influence)
     c = stratified_covariance(pair, keys)
@@ -170,7 +170,7 @@ def window(samples, indices, coefficients):
     se = math.sqrt(max(0, c[0, 0] + c[1, 1] - 2 * c[0, 1]))
     return dict(values=values, statistical_SE=np.sqrt(np.maximum(0, np.diag(c))).tolist(),
                 numerical_radius=bounds, difference=d, paired_statistical_SE=se,
-                difference_MC95=[d - 1.959963984540054 * se, d + 1.959963984540054 * se])
+                difference_MC95=[d - Z95 * se, d + Z95 * se])
 
 
 def analyze(run):
@@ -207,7 +207,7 @@ def peak_sample(run, config, result, plan, indices):
     for index, row in hard_rows(run, plan, draws):
         rows[index] = [row["values"][i] for i in indices]
     for index in range(repeats):
-        row = events_read(run / "counterterms" / f"{index:04}.json")
+        row = read(run / "counterterms" / f"{index:04}.json")
         rows[n + index] = np.asarray(row["values"])[indices] / repeats
         strata.append(("out_of_window", 0, 0))
     sums = np.asarray(result["values"])[indices]
@@ -229,7 +229,7 @@ def peak_summary(sample_data):
     away = 3 + centers.tolist().index(180)
     indices = [0, near, away - 1, away, away + 1]
     try:
-        plans = [events_read(run / "PREPARED.json") for run, _, _ in sample_data]
+        plans = [read(run / "PREPARED.json") for run, _, _ in sample_data]
         fingerprints = [plan.get("common_kinematics_sha256") for plan in plans]
         if not fingerprints[0] or fingerprints[0] != fingerprints[1]:
             return dict(summary, reason="The two draw banks have missing or different fingerprints.")

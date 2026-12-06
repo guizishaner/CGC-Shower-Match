@@ -1,8 +1,11 @@
 #pragma once
 
-// Map the physical FSR stop to the native candidate cutoff setting.
+// Native FSR helpers: the candidate cutoff setting, and the closure of small numerical
+// four-momentum residuals in native FSR candidates.
 #include "Pythia8/Settings.h"
+#include "event.hpp"
 #include <algorithm>
+#include <array>
 
 namespace cgc8 {
 
@@ -13,13 +16,12 @@ inline double fsrCandidateCutoff(Pythia8::Settings &settings, double stop) {
     return cutoff.hasMax ? std::min(stop, cutoff.valMax) : stop;
 }
 
-} // namespace cgc8
+// Thrown when a native FSR candidate lies outside the numerical projection support. Callers
+// reject the candidate; every other projection failure stops the program.
+struct ProjectionRefused : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
-// Close small numerical four-momentum residuals in native FSR candidates.
-#include "event.hpp"
-#include <array>
-
-namespace cgc8 {
 inline double projectRoundoff(Pythia8::Event &, const std::vector<int> &,
                               const std::array<long double, 4> &);
 // Deterministic numerical closure of a native local FSR candidate. Its raw
@@ -84,7 +86,7 @@ inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &dau
         rawResidual = std::max(rawResidual, std::abs(value - target[k]));
     }
     if (rawResidual > 1e-9L * scale)
-        throw std::runtime_error("Native FSR mismatch exceeds numerical projection support");
+        throw ProjectionRefused("Native FSR mismatch exceeds numerical projection support");
     bool done = false;
     for (int iteration = 0; iteration < 64; ++iteration) {
         std::array<long double, 3> dp{target[1], target[2], target[3]}, vsum{};
@@ -118,14 +120,14 @@ inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &dau
             denominator -= vsum[k] * vsum[k] / n;
         }
         if (!(denominator > 1e-24L))
-            throw std::runtime_error("Degenerate native FSR projection");
+            throw ProjectionRefused("Degenerate native FSR projection");
         long double b = numerator / denominator;
         for (size_t i = 0; i < p.size(); ++i)
             for (int k = 0; k < 3; ++k)
                 p[i][k] += (dp[k] - b * vsum[k]) / n + b * velocity[i][k];
     }
     if (!done)
-        throw std::runtime_error("Native FSR roundoff projection did not converge");
+        throw ProjectionRefused("Native FSR roundoff projection did not converge");
     double correction = 0;
     std::array<long double, 4> sum{};
     for (size_t j = 0; j < p.size(); ++j) {
@@ -140,25 +142,10 @@ inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &dau
         sum[3] += q.pz();
     }
     if (correction > 1e-9L * scale)
-        throw std::runtime_error("Native FSR roundoff correction exceeds declared support");
+        throw ProjectionRefused("Native FSR roundoff correction exceeds declared support");
     for (int k = 0; k < 4; ++k)
         if (std::abs(sum[k] - target[k]) > 1e-12L * scale)
             throw std::runtime_error("Projected FSR fails original conservation gate");
     return correction;
-}
-
-inline double closeISRRoundoff(Pythia8::Event &event, int incoming,
-                               const Pythia8::Vec4 &virtualTarget) {
-    std::vector<int> finals;
-    for (int i = 5; i < event.size(); ++i)
-        if (event[i].isFinal())
-            finals.push_back(i);
-    if (finals.size() < 2 || incoming < 3)
-        throw std::runtime_error("ISR projection requires resolved physical final state");
-    auto a = event[incoming].p();
-    std::array<long double, 4> target{
-        (long double)a.e() + virtualTarget.e(), (long double)a.px() + virtualTarget.px(),
-        (long double)a.py() + virtualTarget.py(), (long double)a.pz() + virtualTarget.pz()};
-    return projectRoundoff(event, finals, target);
 }
 } // namespace cgc8

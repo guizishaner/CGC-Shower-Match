@@ -1,9 +1,6 @@
 // Continue a retained PB history on a narrow kinematic support interval.
-#include "parameters.hpp"
-// Same-input PB completion. Original kernels/native source are included, not edited.
-#define main frozen_pb_driver_main
-#include "pb_recoil.cpp"
-#undef main
+#include "pb_recoil.hpp"
+#include "pb_resume.hpp"
 #include "pb_boundary.hpp"
 #include <memory>
 
@@ -88,42 +85,12 @@ int main(int argc, char **argv) {
             auto exact = budget.emissions[j];
             qx += exact.p.x;
             qy += exact.p.y;
-            struct Choice {
-                int rem = -1, part = -1, tag = 0;
-                bool remAnti = false;
-                double cost = 0;
-            };
-            Choice best;
-            best.cost = std::numeric_limits<double>::infinity();
-            for (int r = 0; r < int(rows.size()); ++r)
-                if (rows[r].at("origin") == "remnant_target")
-                    for (bool anti : {false, true}) {
-                        int tag = std::stoi(rows[r].at(anti ? "acol" : "col"));
-                        if (tag != targetCol && tag != targetAcol)
-                            continue;
-                        for (int p = 0; p < int(rows.size()); ++p)
-                            if (rows[p].at("origin").find("remnant_") != 0 &&
-                                std::stoi(rows[p].at(anti ? "col" : "acol")) == tag) {
-                                auto a = cgc8::momentum(rows[r]), b = cgc8::momentum(rows[p]);
-                                double cost =
-                                    (a + e.p).m2Calc() + (b + e.p).m2Calc() - (a + b).m2Calc();
-                                if (cost < best.cost)
-                                    best = {r, p, tag, anti, cost};
-                            }
-                    }
-            if (best.rem < 0)
-                throw std::runtime_error("Original PB target colour boundary unavailable");
-            int tag = ++reserve;
-            rows[best.rem][best.remAnti ? "acol" : "col"] = std::to_string(tag);
-            if (targetCol == best.tag)
-                targetCol = tag;
-            if (targetAcol == best.tag)
-                targetAcol = tag;
+            auto [col, acol] = attachTargetColour(rows, e.p, targetCol, targetAcol, reserve);
             Row row{{"index", std::to_string(++reserve)},
                     {"name", "PB_" + std::to_string(j)},
                     {"pdg", "21"},
-                    {"col", std::to_string(best.remAnti ? tag : best.tag)},
-                    {"acol", std::to_string(best.remAnti ? best.tag : tag)},
+                    {"col", std::to_string(col)},
+                    {"acol", std::to_string(acol)},
                     {"E", mpText(exact.p.e)},
                     {"px", mpText(exact.p.x)},
                     {"py", mpText(exact.p.y)},

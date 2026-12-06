@@ -89,11 +89,6 @@ def fragmentation(config):
     return "\n".join(lines) + "\n"
 
 
-def parameter_file(config, path):
-
-    Path(path).write_text(parameters(config))
-
-
 def environment(config):
     e = os.environ.copy()
     sv = config["server"]

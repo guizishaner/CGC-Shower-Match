@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from generator.analysis.observables import valid_angular_bins
-from generator.hard.models import width_parameters
+from generator.hard.models import validate_coupling, width_parameters
 from generator.programs import MODEL, check_target_evolution
 
 def response_seed_layout(shower):
@@ -120,13 +120,12 @@ def _expand(v):
     return os.path.expandvars(v) if isinstance(v, str) else v
 
 
-def validate(c, require_environment=False, *, for_analysis=False):
-    if c.get("schema_version") != 4 or c.get("model") != MODEL:
-        raise ValueError("Use the current model and schema_version=4")
+def positive(value):
+    return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
 
-    def positive(value):
-        return isinstance(value, (int, float)) and math.isfinite(value) and value > 0
 
+def _check_physics(c, for_analysis):
+    """Check the collision, hard scales, PDF, coupling, target dipole and precision."""
     xp_max = c["run"].get("s_coefficient_xp_max")
     if xp_max is not None and not (positive(xp_max) and xp_max < 1):
         raise ValueError("run.s_coefficient_xp_max must be in (0, 1)")
@@ -160,8 +159,6 @@ def validate(c, require_environment=False, *, for_analysis=False):
         raise ValueError("Explicit signed PDF set/member required")
     if inputs["native_extrapolation"] is not True:
         raise ValueError("Native PDF extrapolation is required")
-    from generator.hard.models import validate_coupling
-
     if for_analysis and "alpha_max" not in inputs["alpha_s"]:
         # Archived event analysis reads the recorded weights, not the coupling.
         validate_coupling(dict(inputs["alpha_s"], alpha_max=0.7))
@@ -185,6 +182,11 @@ def validate(c, require_environment=False, *, for_analysis=False):
         or n["tensor_orders"] != [16, 32, 64, 128]
     ):
         raise ValueError("Preserve the validated minimum precision and quadrature coverage")
+
+
+def _check_sampling(c, require_environment):
+    """Check the hard sampler, its pT window, counterterm settings and event counts."""
+    gbw = c["target"]["gbw"]
     s = c["sampling"]
     f = s["flavors"]
     if s["method"] not in ("protected_D_and_Born_full_support", "hard_pt_window") or f != [2, 1, 3, -2, -1, -3]:
@@ -214,6 +216,11 @@ def validate(c, require_environment=False, *, for_analysis=False):
             raise ValueError("Nonnegative integer sampling input required")
     if not 12 <= s["s_events"] <= s["total_events"] - 12:
         raise ValueError("At least two independent B and H draws per flavour required")
+
+
+def _check_shower(c, require_environment, for_analysis):
+    """Check the shower settings and that the hard-draw and response seed blocks are disjoint."""
+    s = c["sampling"]
     sh = c["shower"]
     if not for_analysis:
         if sh.get("pb_density") != "fqg" or sh.get("pb_final_state") != "recoil_only":
@@ -269,6 +276,11 @@ def validate(c, require_environment=False, *, for_analysis=False):
         or 800000000 + last * 4 + 1 >= 890000000
     ):
         raise ValueError("Response RNG namespace exhausted")
+
+
+def _check_hadronization(c, require_environment, for_analysis):
+    """Check the Lund fragmentation settings and the fragmentation seed streams."""
+    sh = c["shower"]
     h = c["hadronization"]
     if (
         h["provider"] != "native_PYTHIA8_Lund"
@@ -283,6 +295,10 @@ def validate(c, require_environment=False, *, for_analysis=False):
         _validate_response_streams(c)
     if h["tune"] != "Pythia8.318_frozen":
         raise ValueError("Unsupported fragmentation tune")
+
+
+def _check_measurement(c):
+    """Check the measured species, windows and bins."""
     m = c["measurement"]
     if m["species"] != "charged_final" or not valid_angular_bins(m["delta_phi_edges_degrees"]):
         raise ValueError("Current measurement is charged final hadrons in 15 degree bins")
@@ -298,6 +314,10 @@ def validate(c, require_environment=False, *, for_analysis=False):
             or any(a >= b for a, b in zip(v, v[1:]))
         ):
             raise ValueError("Invalid bins " + name)
+
+
+def _check_server_and_run(c, require_environment):
+    """Check the server resources, resolved paths and run name."""
     for k in [
         "cpus_per_task",
         "build_jobs",
@@ -327,6 +347,11 @@ def validate(c, require_environment=False, *, for_analysis=False):
         or name in [".", ".."]
     ):
         raise ValueError("Portable simple run name required")
+
+
+def _check_proposal(c):
+    """Check the Born proposal parameters."""
+    s = c["sampling"]
     born = s["born"]
     if not positive(s["collinear_core_radius_GeV"]):
         raise ValueError("Positive proposal core radius required")
@@ -344,6 +369,10 @@ def validate(c, require_environment=False, *, for_analysis=False):
         raise ValueError("Two positive focused Born radial components required")
     if not positive(born["rapidity_width"]) or not 0 < born["rapidity_uniform_fraction"] < 1:
         raise ValueError("A protected Born rapidity proposal is required")
+
+
+def _check_native(c, for_analysis):
+    """Check the native limits and masses and the PYTHIA ISR screening settings."""
     if any(
         type(c["native"][k]) is not int
         for k in [
@@ -385,6 +414,19 @@ def validate(c, require_environment=False, *, for_analysis=False):
         or screen["SpaceShower:pT0parametrization"] not in [0, 1]
     ):
         raise ValueError("Invalid native ISR screening parameters")
+
+
+def validate(c, require_environment=False, *, for_analysis=False):
+    if c.get("schema_version") != 4 or c.get("model") != MODEL:
+        raise ValueError("Use the current model and schema_version=4")
+    _check_physics(c, for_analysis)
+    _check_sampling(c, require_environment)
+    _check_shower(c, require_environment, for_analysis)
+    _check_hadronization(c, require_environment, for_analysis)
+    _check_measurement(c)
+    _check_server_and_run(c, require_environment)
+    _check_proposal(c)
+    _check_native(c, for_analysis)
     return c
 
 

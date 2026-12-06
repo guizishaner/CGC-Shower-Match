@@ -2,7 +2,8 @@
 
 import argparse
 
-def main():
+def command_parser():
+    """Return the parser of every gbw-generator command."""
     parser = argparse.ArgumentParser(prog="gbw-generator")
     commands = parser.add_subparsers(dest="command", required=True)
     kernels = commands.add_parser("build-kernels", help="Generate MGBW coordinate and gluon kernels")
@@ -56,33 +57,43 @@ def main():
     command.add_argument("first_run")
     command.add_argument("second_run")
     command.add_argument("--output", required=True, help="Directory for the comparison plots and tables")
+    return parser
+
+
+def build_kernels(args, parser):
+    """Build the coordinate, H coordinate or gluon projection kernels and print their folder."""
+    from generator.kernels.build import COORDINATE_RECIPE
+    from generator.kernels.build import coordinate_build
+    from generator.kernels.coordinate import directory
+    from generator.kernels.build import gluon_build
+    from pathlib import Path
+    import os
+
+    output = Path(args.output).resolve() if args.output else directory()
+    if args.shards < 1 or args.workers < 1 or (args.stage == "worker" and args.rank is None):
+        parser.error("Specify positive shard and worker counts and a worker rank")
+    os.environ["GBW_KERNEL_CACHE"] = str(output)
+    if args.part == "coordinate":
+        coordinate_build(output, spec=args.grid or COORDINATE_RECIPE,
+                         stage=args.stage, shards=args.shards, rank=args.rank, workers=args.workers)
+    elif args.part == "h":
+        from generator.kernels.build import H_RECIPE
+        from generator.kernels.build import h_build
+
+        h_build(output, spec=args.grid or H_RECIPE,
+                stage=args.stage, shards=args.shards, rank=args.rank, workers=args.workers)
+    else:
+        if args.grid:
+            parser.error("The gluon projection uses a shared dimensionless grid")
+        gluon_build(output, args.stage, args.shards, args.rank, args.workers)
+    print(output)
+
+
+def main():
+    parser = command_parser()
     args = parser.parse_args()
     if args.command == "build-kernels":
-        from generator.kernels.build import COORDINATE_RECIPE
-        from generator.kernels.build import coordinate_build
-        from generator.kernels.coordinate import directory
-        from generator.kernels.build import gluon_build
-        from pathlib import Path
-        import os
-
-        output = Path(args.output).resolve() if args.output else directory()
-        if args.shards < 1 or args.workers < 1 or (args.stage == "worker" and args.rank is None):
-            parser.error("Specify positive shard and worker counts and a worker rank")
-        os.environ["GBW_KERNEL_CACHE"] = str(output)
-        if args.part == "coordinate":
-            coordinate_build(output, spec=args.grid or COORDINATE_RECIPE,
-                                   stage=args.stage, shards=args.shards, rank=args.rank, workers=args.workers)
-        elif args.part == "h":
-            from generator.kernels.build import H_RECIPE
-            from generator.kernels.build import h_build
-
-            h_build(output, spec=args.grid or H_RECIPE,
-                                stage=args.stage, shards=args.shards, rank=args.rank, workers=args.workers)
-        else:
-            if args.grid:
-                parser.error("The gluon projection uses a shared dimensionless grid")
-            gluon_build(output, args.stage, args.shards, args.rank, args.workers)
-        print(output)
+        build_kernels(args, parser)
         return
     if args.command == "build-tables":
         from generator.tables.build import build_tables
@@ -101,17 +112,14 @@ def main():
 
         compare(args.first_run, args.second_run, args.output)
         return
-    from generator.events.run import open_run
-    from generator.events.run import prepare
-    from generator.events.run import events
-    from generator.files import read as events_read
-    from generator.events.run import replicate
+    from generator.events.run import events, open_run, prepare, replicate
+    from generator.files import read
 
     if args.command in ["prepare", "run"]:
         run = prepare(args.config, args.output, tables=args.tables, q0_sq=args.q0_sq, lanes=args.lanes)
         if args.command == "run":
             _, config = open_run(run)
-            for task in range(events_read(run / "PREPARED.json")["lanes"]):
+            for task in range(read(run / "PREPARED.json")["lanes"]):
                 events(run, task)
             for i in range(config["sampling"].get("counterterm", {}).get("replicates", 0)):
                 replicate(run, i)

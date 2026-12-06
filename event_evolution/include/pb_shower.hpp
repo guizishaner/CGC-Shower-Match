@@ -1,60 +1,21 @@
 #pragma once
 
-// Represent the azimuthal proposal and its inverse cumulative distribution for PB trials.
+// PB shower: the azimuthal proposal, the evolution clock and the angular-ordered evolution
+// with target density ratios and a descending veto.
 #include "event.hpp"
-
-namespace incoming {
-
-// The fallback majorant multiplies the existing z proposal by sqrt(pi/delta),
-// where delta is the angular distance to the direction opposite the current kT.
-// Its inverse CDF is linear in sign(phi-pole)*sqrt(abs(phi-pole)).
-struct PBAngularProposal {
-    double pole = std::numeric_limits<double>::quiet_NaN();
-
-    bool singular() const { return std::isfinite(pole); }
-
-    static double coordinate(double delta) {
-        return std::copysign(std::sqrt(std::abs(delta)), delta);
-    }
-
-    double integral(double low, double high) const {
-        if (!singular())
-            return high - low;
-        const double a = low - pole, b = high - pole;
-        const double roots = std::sqrt(std::abs(a)) + std::sqrt(std::abs(b));
-        const double span = a * b <= 0 ? roots : (high - low) / roots;
-        return 2 * std::sqrt(pi) * span;
-    }
-
-    double sample(double low, double high, double u) const {
-        if (!singular())
-            return low + (high - low) * u;
-        const double a = coordinate(low - pole), b = coordinate(high - pole);
-        const double y = a + (b - a) * u;
-        const double phi = std::fma(y, std::abs(y), pole);
-        if (phi == pole) {
-            // Resolve floating-point ties when the open-interval draw rounds to the pole.
-            const double edge = (pole - low > high - pole) ? low : high;
-            return std::nextafter(pole, edge);
-        }
-        return phi;
-    }
-
-    double logWeight(double phi) const {
-        if (!singular())
-            return 0;
-        return .5 * std::log(pi / std::abs(phi - pole));
-    }
-};
-
-} // namespace incoming
-
-// Advance the shower veto clock in logarithmic evolution time.
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 namespace incoming {
+
+// Uniform azimuthal proposal on [low, high].
+struct PBAngularProposal {
+    double integral(double low, double high) const { return high - low; }
+    double sample(double low, double high, double u) const { return low + (high - low) * u; }
+};
+
+// Advance the shower veto clock in logarithmic evolution time.
 // Retain every exponential waiting time in log space, including a waiting
 // time smaller than one ulp of log(mu^2). Rendering a four-vector is separate
 // from storing the strictly descending latent evolution coordinate. This
@@ -93,11 +54,8 @@ class LogEvolutionClock {
 };
 } // namespace incoming
 
-// Declare the angular-ordered PB evolution interface and its veto callbacks.
-
 // Conditional angular-ordered PB with target density ratios and descending veto.
 // Light-cone reconstruction follows the DIS shower convention.
-#include "event.hpp"
 
 namespace tmdshower {
 using NumberLogsFn = std::function<std::pair<double, double>(double, double, double, double, double)>;
@@ -161,7 +119,4 @@ class TMDShower {
     incoming::Chain run(double x, double ktx, double kty, double muHard,
                         const incoming::AcceptFn &accept);
 };
-// Original DIS pair-recoil helper, with a timelike precondition instead of
-// silently replacing a negative invariant mass by zero.
-void applyRecoil(Pythia8::Vec4 &p1, Pythia8::Vec4 &p2, double Qx, double Qy);
 } // namespace tmdshower

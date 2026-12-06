@@ -113,30 +113,3 @@ resumeTrace(const std::string &path, unsigned seed, double x, double initialX, d
          << saved.logOffset << "\nlast_reason\t" << last << "\n";
     return saved;
 }
-
-// R+R- >= threshold implies E_G <= the smaller root. The resulting disk
-// contains every allowed q, hence bounds |k_latent+q| from below.
-inline double physicalParentKT2(const RecoilSupport &s, double latentX, double latentY, double lo,
-                                double hi, double zl, double zh) {
-    using L = long double;
-    (void)hi;
-    L minus = s.a * (1 - L(zh)) / zh;
-    L plus = L(lo) * lo * std::min(L(zl) * (1 - L(zl)), L(zh) * (1 - L(zh))) / s.a;
-    minus = std::max(0.L, minus - s.guard(minus));
-    plus = std::max(0.L, plus - s.guard(plus));
-    L up = s.Cp - plus + s.guard(s.Cp), um = s.Cm - minus + s.guard(s.Cm);
-    if (!(up > 0 && um > 0 && up * um > s.threshold))
-        return 0.;
-    L discriminant = (up - um) * (up - um) + 4 * s.threshold;
-    L big = (up + um + std::sqrt(discriminant)) / 2;
-    L emax = (up * um - s.threshold) / big;
-    emax += 64 * s.guard(emax);
-    L radius2 = emax * emax - s.A2 + 64 * RecoilSupport::eps * (1 + emax * emax + s.A2);
-    if (radius2 < 0)
-        return 0.;
-    L d = std::hypot(s.Kx + L(latentX), s.Ky + L(latentY)), radius = std::sqrt(radius2);
-    L minimum = std::max(0.L, d - radius - 64 * s.guard(d + radius));
-    L result =
-        std::max(0.L, minimum * minimum - 64 * RecoilSupport::eps * (1 + d * d + radius * radius));
-    return std::max(0., std::nextafter(double(result), -std::numeric_limits<double>::infinity()));
-}

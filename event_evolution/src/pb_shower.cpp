@@ -4,7 +4,6 @@
 #include <tuple>
 #include <sstream>
 #include <iomanip>
-#include "pb_shower.hpp"
 
 namespace tmdshower {
 incoming::Chain TMDShower::run(double x, double ktx, double kty, double muHard,
@@ -243,9 +242,7 @@ incoming::Chain TMDShower::run(double x, double ktx, double kty, double muHard,
                     log("PB_KT_SUPPORT_VETO");
                     continue;
                 }
-                    double logRatio = trace.logNumerator - trace.logDenominator;
-                if (c.angular.singular())
-                    trace.logBound += c.angular.logWeight(phi);
+                double logRatio = trace.logNumerator - trace.logDenominator;
                 if (!std::isfinite(logRatio) || !std::isfinite(trace.logBound) ||
                     logRatio > trace.logBound + 1e-11) {
                     log("BOUND_FAILURE");

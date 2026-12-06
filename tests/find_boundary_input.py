@@ -11,8 +11,8 @@ import subprocess
 
 from fixtures import ROOT
 from generator.events.programs import FIELDS
-from generator.events.programs import tab
-from generator.events.programs import table
+from generator.files import table
+from generator.events.programs import write_table
 from generator.events.partons import budget_rows
 from generator.events.partons import counts_of_colours
 from generator.events.partons import row
@@ -39,7 +39,7 @@ def main():
     inputs = ROOT / "tests/native_inputs"
     work = args.work.resolve()
     work.mkdir(exist_ok=False)
-    original = tab(inputs / "INPUT.tsv")
+    original = table(inputs / "INPUT.tsv")
     records = []
     for energy in (40, 80, 20):
         for seed in range(1, 21):
@@ -60,14 +60,14 @@ def main():
                 beam_energy = D(energy) / 2
                 beam_mass = D("0.33")
                 beam_z = (beam_energy ** 2 - beam_mass ** 2).sqrt()
-                for j, row in enumerate(budget):
-                    row.update(E=beam_energy, pz=beam_z if j == 0 else -beam_z,
+                for j, beam in enumerate(budget):
+                    beam.update(E=beam_energy, pz=beam_z if j == 0 else -beam_z,
                                px=D(0), py=D(0), m=beam_mass)
-                rows = frozen + [dict(row, recoil_group="budget") for row in budget]
+                rows = frozen + [dict(beam, recoil_group="budget") for beam in budget]
                 closure, shell = totals_gate(rows)
                 cols, acols = counts_of_colours(rows)
                 assert cols == acols, "The complete native input must close all colour tags"
-                table(folder / "INPUT.tsv", rows, FIELDS + ["recoil_group"])
+                write_table(folder / "INPUT.tsv", rows, FIELDS + ["recoil_group"])
             meta = (inputs / "META_54321.txt").read_text().split()
             meta[1] = str(seed)
             meta[2] = "0.01"

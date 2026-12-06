@@ -6,6 +6,10 @@ import numpy as np
 
 mp.mp.dps = 110
 
+Z95 = 1.959963984540054  # two-sided 95% quantile of the standard normal
+PAIR_WIDTH = math.pi / 12  # width of each of the 24 delta-phi pair bins
+PAIRS = slice(3, 27)  # columns of the pair bins in fields()
+
 
 def fields(measurement):
     return (
@@ -17,7 +21,7 @@ def fields(measurement):
     )
 
 
-def vector(counts):
+def count_vector(counts):
     return [
         counts["triggers"],
         counts["associates"],
@@ -43,7 +47,7 @@ def stratified_covariance(rows, keys):
     return cov
 
 
-def fieller(T, P, vtt, vpp, vtp, z=1.959963984540054):
+def fieller(T, P, vtt, vpp, vtp, z=Z95):
     A = T * T - z * z * vtt
     B = -2 * T * P + 2 * z * z * vtp
     C = P * P - z * z * vpp

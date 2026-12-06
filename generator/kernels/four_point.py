@@ -187,7 +187,7 @@ def blocks(p, q, z, beta, hard_cut, mu0, table, order):
     )
 
 
-SCHEME = "mgbw-adaptive-coordinate-v1"
+H_QUADRATURE_SCHEME = "mgbw-adaptive-coordinate-v1"
 
 
 LEVELS = ("coarse", "fine", "half", "quarter", "tail")
@@ -267,8 +267,6 @@ class RefinedRules:
 
 @lru_cache(maxsize=1)
 def refined_rules():
-    from generator.kernels.coordinate import directory
-
     return RefinedRules(directory() / "k1_refined.npz")
 
 

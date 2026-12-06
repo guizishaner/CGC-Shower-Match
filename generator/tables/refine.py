@@ -6,7 +6,7 @@ import numpy as np
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from generator.config import configure, load as config_load, validate
+from generator.config import configure, load, validate
 from generator.events.phase_space import transverse_pair
 from generator.hard.models import MGBW
 from generator.kernels.four_point import (
@@ -132,7 +132,7 @@ def elastic_grid(axes, dipole):
 
 
 def refine_h(config_path, source, plan_path, output, *, q0_sq=None):
-    config = config_load(config_path)
+    config = load(config_path)
     configure(config)
     if q0_sq is not None:
         config["target"]["gbw"]["Q0_sq_GeV2"] = q0_sq

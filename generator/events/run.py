@@ -15,13 +15,13 @@ from scipy.special import expit, logit, ndtr, ndtri
 from scipy.stats import qmc
 from tempfile import TemporaryDirectory
 
-from generator.analysis.statistics import fields, vector as ledger_vector
-from generator.config import configure, load as config_load, response_seed_layout, validate
+from generator.analysis.statistics import count_vector, fields
+from generator.config import configure, load, response_seed_layout, validate
 from generator.events.matching import counters
-from generator.events.partons import hard_requests, real_point
+from generator.events.partons import hard_requests, real_point, requests
 from generator.events.phase_space import LD
-from generator.events.shower import rate_provider, run_response
-from generator.files import read as events_read, save as events_save
+from generator.events.shower import local_counters, native_folder, rate_provider, run_response
+from generator.files import read, save
 from generator.programs import environment, execute, fragmentation, parameters
 from generator.tables.read import HardTables, bind_inputs, read_bundle
 
@@ -33,7 +33,7 @@ MATCHING = "local_real_and_direct_outside"
 
 def open_run(path, *, for_analysis=False):
     path = Path(path).resolve()
-    return path, validate(events_read(path / "CONFIG.json"), require_environment=not for_analysis,
+    return path, validate(read(path / "CONFIG.json"), require_environment=not for_analysis,
                           for_analysis=for_analysis)
 
 
@@ -45,7 +45,7 @@ def prepare(config_path, output, *, tables, q0_sq=None, lanes=None):
     from generator.hard.physical_fraction import PHYSICAL_SCHEME_ID
     from generator.events.sampling import bank
 
-    config = config_load(config_path)
+    config = load(config_path)
     configure(config)
     if lanes is not None and lanes < 1:
         raise ValueError("The number of event shards must be positive")
@@ -80,7 +80,7 @@ def prepare(config_path, output, *, tables, q0_sq=None, lanes=None):
     output.mkdir(parents=True, exist_ok=False)
     inputs = output / "input_tables"
     bind_inputs(directory, inputs)
-    events_save(output / "CONFIG.json", config)
+    save(output / "CONFIG.json", config)
     build = output / "build"
     build.mkdir()
     server = config["server"]
@@ -101,7 +101,7 @@ def prepare(config_path, output, *, tables, q0_sq=None, lanes=None):
     (output / "native_parameters.tsv").write_text(parameters(config))
     (output / "FRAGMENTATION.cmnd").write_text(fragmentation(config))
     activate(output, config)
-    events_save(output / "DRAWS.json", draws)
+    save(output / "DRAWS.json", draws)
     env = environment(config)
     native_environment = {name: env[name] for name in ["PYTHIA8DATA", "LHAPDF_DATA_PATH"]}
     binaries = {
@@ -135,11 +135,11 @@ def prepare(config_path, output, *, tables, q0_sq=None, lanes=None):
         "finite_S_compensators": True,
         "mc_matching": MATCHING,
     }
-    events_save(output / "PLAN.json", plan)
+    save(output / "PLAN.json", plan)
     lanes = min(len(draws), lanes or ceil(len(draws) / server["draws_per_task"]))
     for lane in range(lanes):
-        events_save(output / "draw_shards" / f"{lane:04}.json", draws[lane::lanes])
-    events_save(output / "PREPARED.json", dict(lanes=lanes,
+        save(output / "draw_shards" / f"{lane:04}.json", draws[lane::lanes])
+    save(output / "PREPARED.json", dict(lanes=lanes,
         common_kinematics_sha256=sha256((output / "DRAWS.json").read_bytes()).hexdigest()))
     return output
 
@@ -154,28 +154,30 @@ def activate(run, config):
 
 
 def point(run, config, draw, plan, tables, pdf):
-    from generator.events.partons import requests as request_requests
-    from generator.events.shower import local_counters
-    from generator.events.shower import run_response
+    """Evaluate one hard draw, form requests, then run each shower history.
 
+    This function owns the five JSON records in points/<draw key>/. Parton
+    preparation returns values; shower execution writes its native files below
+    responses/<request key>/<history>/.
+    """
     output = run / "points" / draw["key"]
     output.mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
-    events_save(output / "DRAW.json", draw)
+    save(output / "DRAW.json", draw)
     mp.mp.dps = config["numerics"]["working_digits"]
     evaluated = tables.evaluate(draw)
     subtraction = local_counters(draw, evaluated, pdf, plan, output, tables)
-    states, hard = request_requests(draw, pdf, config, output, tables, evaluated, subtraction)
-    events_save(output / "HARD.json", hard)
-    events_save(output / "REQUESTS.json", states)
+    states, hard = requests(draw, pdf, config, tables, evaluated, subtraction)
+    save(output / "HARD.json", hard)
+    save(output / "REQUESTS.json", states)
     responses = []
     for state_index, state in enumerate(states):
         for history in range(plan["histories"]):
             folder = output / "responses" / state["key"] / f"{history:02}"
             response = run_response(draw, state, state_index, history, folder, plan, hard)
             responses.append(response)
-    events_save(output / "RESPONSES.json", responses)
-    events_save(
+    save(output / "RESPONSES.json", responses)
+    save(
         output / "RESULT.json",
         {
             "status": "COMPLETE",
@@ -204,9 +206,9 @@ def point(run, config, draw, plan, tables, pdf):
 
 def physical_response(point, config, key):
     """Reduce one original draw, with all its signed conditional responses."""
-    result = events_read(point / "RESULT.json")
-    requests = {r["key"]: r for r in events_read(point / "REQUESTS.json")}
-    responses = events_read(point / "RESPONSES.json")
+    result = read(point / "RESULT.json")
+    requests = {r["key"]: r for r in read(point / "REQUESTS.json")}
+    responses = read(point / "RESPONSES.json")
     histories, fragments = (config["shower"][k] for k in ("histories", "fragments"))
     usage = Counter(r["state"] for r in responses)
     if (result["status"], result["key"]) != ("COMPLETE", key) or usage != dict.fromkeys(requests, histories):
@@ -237,7 +239,7 @@ def physical_response(point, config, key):
             for record in response["records"]:
                 stats["conditional_response_records"] += 1
                 check = record["physical"]
-                obs = ledger_vector(record["counts"])
+                obs = count_vector(record["counts"])
                 if check is not None:
                     stats["physical_hadron_records"] += 1
                     closure = max(closure, float(check["closure"]))
@@ -287,10 +289,10 @@ def events(run, lane):
     import fcntl
 
     run, config = open_run(run)
-    plan = events_read(run / "PLAN.json")
+    plan = read(run / "PLAN.json")
     if (plan["mc_matching"], plan["shower_sequence"]) != (MATCHING, SHOWER_SEQUENCE):
         raise ValueError("Prepare a new run with the current matching and shower sequence")
-    if not 0 <= lane < events_read(run / "PREPARED.json")["lanes"]:
+    if not 0 <= lane < read(run / "PREPARED.json")["lanes"]:
         raise ValueError("The event shard index is outside the requested bank")
     activate(run, config)
     folder = run / "events"
@@ -306,7 +308,7 @@ def process_shard(run, config, plan, lane):
     done = folder / f"{lane:04}.done.json"
     if done.is_file():
         return
-    draws = events_read(run / "draw_shards" / f"{lane:04}.json")
+    draws = read(run / "draw_shards" / f"{lane:04}.json")
     previous = completed_rows(log, recover=True)
     tables = HardTables(run / "input_tables", config)
     failed = []
@@ -329,13 +331,13 @@ def process_shard(run, config, plan, lane):
                     keep.mkdir(parents=True, exist_ok=True)
                     attempt = f"{key}-{os.environ.get('SLURM_JOB_ID', os.getpid())}"
                     shutil.make_archive(str(keep / attempt), "gztar", root_dir=work)
-                    events_save(keep / (attempt + ".json"), dict(message=str(error), traceback=traceback.format_exc()))
+                    save(keep / (attempt + ".json"), dict(message=str(error), traceback=traceback.format_exc()))
                     continue
             ledger.write(json.dumps(dict(index=index, key=key, **row), allow_nan=False,
                                     separators=(",", ":")) + "\n")
     if failed or len(completed_rows(log)) != len(draws):
         raise RuntimeError(f"Shard {lane} is incomplete. Finished draws and failure records were retained.")
-    events_save(done, dict(shard=lane, draws=len(draws)))
+    save(done, dict(shard=lane, draws=len(draws)))
     print(f"Event shard {lane}: {len(draws)} completed", flush=True)
 
 
@@ -424,7 +426,7 @@ def replicate(run, index):
     _, cfg = open_run(run)
     activate(run, cfg)
     mp.mp.dps = cfg["numerics"]["working_digits"]
-    plan = events_read(run / "PLAN.json")
+    plan = read(run / "PLAN.json")
     setup = cfg["sampling"]["counterterm"]
     if not 0 <= index < setup["replicates"]:
         raise ValueError("The outside counterterm index is outside the sample")
@@ -436,9 +438,8 @@ def replicate(run, index):
     power, size = setup["sobol_power"], setup["responses"]
     points = 2**power
     beam = cfg["collision"]["sqrt_s_GeV"]
-    native = Path(plan["transport_binaries"]["native_if"]["path"]).parent
-    provider = rate_provider(str(Path(plan["rate_parent"]) / "first_rates.so"),
-                                       plan["environment"]["LHAPDF_DATA_PATH"])
+    native = native_folder(plan)
+    provider = rate_provider(plan)
     tables = HardTables(run / "input_tables", cfg)
     dim = len(fields(plan["measurement"]))
     counts, errors, missing = (np.zeros(dim) for _ in range(3))
@@ -488,12 +489,12 @@ def replicate(run, index):
                         response = run_response(draw, state, k, history, path, proxy, {})
                         norm = plan["histories"] * plan["fragments"]
                         for record in response["records"]:
-                            values = np.asarray(ledger_vector(record["counts"]))
+                            values = np.asarray(count_vector(record["counts"]))
                             bound = np.asarray(record.get("observable_upper", np.zeros(dim)))
                             counts += w * values / norm
                             missing += (abs(w) + e) * bound / norm
                             errors += e * values / norm
-    events_save(dest, dict(values=counts.tolist(), errors=errors.tolist(), missing=missing.tolist(),
+    save(dest, dict(values=counts.tolist(), errors=errors.tolist(), missing=missing.tolist(),
                     proposals=points * len(REGIONS) * len(flavours), responses=size if total else 0,
                     ISR=float(integrals[0]/points), FSR=float(integrals[1]/points)))
     print(f"Outside replicate {index}: ISR={integrals[0]/points:.8g}, FSR={integrals[1]/points:.8g}", flush=True)

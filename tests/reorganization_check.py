@@ -1,7 +1,9 @@
-"""Compare seeded calculations with the sources saved before consolidation.
+"""Compare seeded calculations of the working tree with commit 7c3bacf.
 
-Run with PYTHONPATH=. python -B tests/reorganization_check.py. Results remain
-under tests/build/reorganization, beside the saved original sources.
+Run with PYTHONPATH=. python -B tests/reorganization_check.py. The reference is a checkout of
+commit 7c3bacf at tests/build/original_source, made with
+    git worktree add tests/build/original_source 7c3bacf
+if it is missing. Results are written to tests/build/reorganization.
 """
 
 from dataclasses import asdict, is_dataclass
@@ -14,6 +16,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "tests/build/reorganization"
+REFERENCE_COMMIT = "7c3bacf"
+REFERENCE = ROOT / "tests/build/original_source"
 
 
 def probe(source):
@@ -32,8 +36,8 @@ def probe(source):
     parameters = symbol("io.model", "programs", "parameters")
     fragmentation = symbol("io.model", "programs", "fragmentation")
     MGBW = symbol("inputs.dipole", "hard.models", "MGBW")
-    real_point = symbol("shower.prepared", "events.partons", "real_point")
-    prepared_H = symbol("shower.prepared", "events.partons", "prepared_H")
+    real_point = symbol("io.requests", "events.partons", "real_point")
+    prepared_H = symbol("io.requests", "events.partons", "prepared_H")
     local_region = symbol("matching.real_counter", "events.phase_space", "local_region")
     from_unit = symbol("sampling.geometry", "events.phase_space", "from_unit")
     to_unit = symbol("sampling.geometry", "events.phase_space", "to_unit")
@@ -54,7 +58,11 @@ def probe(source):
         for draw in draws:
             if draw["category"] == "H":
                 point = real_point(draw["point"])
-                pairs.append((local_region(point), prepared_H(point, draw["pdg"], -2)))
+                prepared = prepared_H(point, draw["pdg"], -2)
+                if not legacy:
+                    # The reference version returned (prepared, cap); cap is prepared["meta"]["cap"].
+                    prepared = (prepared, prepared["meta"]["cap"])
+                pairs.append((local_region(point), prepared))
         result[method + "_partons"] = pairs
     units = np.random.default_rng(20261203).uniform(.05, .95, (32, 5))
     variables = from_unit(units)
@@ -83,7 +91,11 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--probe":
         probe(Path(sys.argv[2]).resolve())
         return
-    for label, source in (("before", WORK / "before"), ("after", ROOT)):
+    head = subprocess.check_output(["git", "-C", str(REFERENCE), "rev-parse", "HEAD"], text=True)
+    if not head.startswith(REFERENCE_COMMIT):
+        raise SystemExit(f"{REFERENCE} is at {head.strip()}, not commit {REFERENCE_COMMIT}")
+    WORK.mkdir(parents=True, exist_ok=True)
+    for label, source in (("before", REFERENCE), ("after", ROOT)):
         env = dict(os.environ, PYTHONPATH=str(source))
         output = subprocess.check_output([sys.executable, "-B", str(Path(__file__).resolve()),
                                           "--probe", str(source)], env=env, cwd=source)
@@ -92,7 +104,7 @@ def main():
     after = json.loads((WORK / "after_calculations.json").read_text())
     assert before == after, [key for key in before if before[key] != after.get(key)]
     print("120 seeded draws, 96 prepared parton pairs, 32 phase-space points, "
-          "3 transverse pairs and 12 dipole inputs match the original calculations.")
+          "3 transverse pairs and 12 dipole inputs match commit " + REFERENCE_COMMIT + ".")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ import numpy as np
 import warnings
 from pathlib import Path
 
+from generator.analysis.statistics import PAIR_WIDTH
+
 matplotlib.use("Agg")
 
 
@@ -70,22 +72,28 @@ def single_density(result, prefix, edges, area, normalizer):
     ), indices, scale
 
 
-def plot(folder, result, cfg):
-    folder = Path(folder)
-    measurement = result["measurement"]
-    summary = result["summary"]
-    fields = result["fields"]
-    values = np.array(result["values"])
-    error = np.array(result["stat_errors"])
-    radii = np.array(result["numerical_radii"])
-    area = float(cfg["target"]["S_perp_mb"])
+def pi_ticks(ax):
+    ax.set_xticks(
+        [-math.pi / 2, 0, math.pi / 2, math.pi, 3 * math.pi / 2],
+        [r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$", r"$3\pi/2$"],
+    )
+
+
+def run_notes(summary, cfg):
     notes = f"{summary['hard_draws']:,} independent hard draws; {summary['physical_hadron_records']:,} hadron records"
     notes += f"\n{cfg['collision']['system']}, sqrt(s) = {cfg['collision']['sqrt_s_GeV']/1000:g} TeV"
     if cfg["target"]["model"] == "MGBW":
         notes += " · MGBW"
     notes += rf", $Q_0^2={cfg['target']['gbw']['Q0_sq_GeV2']:g}\,\mathrm{{GeV}}^2$"
-    pilot = ""
-    eta_width = measurement["eta"][1] - measurement["eta"][0]
+    return notes
+
+
+def single_spectra(folder, result, area, eta_width):
+    """Write the single-hadron pT and eta spectra as CSV files and return them for plotting."""
+    values = np.array(result["values"])
+    error = np.array(result["stat_errors"])
+    radii = np.array(result["numerical_radii"])
+    measurement = result["measurement"]
     spectra = {}
     for key, edges, normalizer, unit in [
         ("pt", measurement["single_pt_edges_GeV"], eta_width, "mb / GeV"),
@@ -113,6 +121,11 @@ def plot(folder, result, cfg):
                 )
             )
         csvfile(folder / ("single_hadron_" + key + ".csv"), rows)
+    return spectra
+
+
+def plot_single(folder, spectra, measurement, notes):
+    """Plot the single-hadron pT spectrum (signed and positive-log) and the eta spectrum."""
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), constrained_layout=True)
     d = spectra["pt"]
     hist(axes[0], **d)
@@ -132,14 +145,12 @@ def plot(folder, result, cfg):
     for ax in axes:
         ax.legend(loc="best", fontsize=9)
     fig.suptitle(
-        pilot
-        + f"New hard + native shower; {measurement['eta'][0]} < eta < {measurement['eta'][1]} (eta averaged)\n"
+        f"New hard + native shower; {measurement['eta'][0]} < eta < {measurement['eta'][1]} (eta averaged)\n"
         + notes,
         fontsize=11,
     )
     savefig(fig, folder / "single_hadron_pt.png")
     fig, ax = plt.subplots(figsize=(8, 4.5), constrained_layout=True)
-    d = spectra["pt"]
     positive = d["y"] > 0
     x = (d["edges"][1:] + d["edges"][:-1]) / 2
     ax.errorbar(x[positive], d["y"][positive], yerr=d["err"][positive], fmt="o", capsize=2)
@@ -156,22 +167,27 @@ def plot(folder, result, cfg):
         xlabel=r"$\eta$",
         ylabel=r"$d\sigma^{h^\pm}/d\eta$ [mb]",
         xlim=(measurement["eta_edges"][0], measurement["eta_edges"][-1]),
-        title=pilot
-        + f"Charged hadrons; {measurement['eta_spectrum_pt_GeV'][0]} < pT < {measurement['eta_spectrum_pt_GeV'][1]} GeV\n"
+        title=f"Charged hadrons; {measurement['eta_spectrum_pt_GeV'][0]} < pT < {measurement['eta_spectrum_pt_GeV'][1]} GeV\n"
         + notes,
     )
     ax.axvspan(*measurement["eta"], color="#dfb36c", alpha=0.15, label="Forward analysis window")
     ax.legend(fontsize=9)
     savefig(fig, folder / "single_hadron_eta.png")
+
+
+def plot_cp(folder, result, area, notes, cuts, message):
+    """Plot CP and the pair yield in 15 degree bins, write their CSV file and return the CP histogram."""
+    measurement = result["measurement"]
+    summary = result["summary"]
+    fields = result["fields"]
     edges = np.deg2rad(measurement["delta_phi_edges_degrees"])
-    width = math.pi / 12
     cp = np.array([np.nan if v is None else v for v in result["CP"]])
     cpe = np.array([np.nan if v is None else v for v in result["CP_stat"]])
     cpn = np.array([0 if v is None else v for v in result["CP_numerical"]])
     ii = [fields.index(f"pair_{j:02}") for j in range(24)]
-    pair = values[ii] * area / width
-    pe = error[ii] * area / width
-    pn = radii[ii] * area / width
+    pair = np.array(result["values"])[ii] * area / PAIR_WIDTH
+    pe = np.array(result["stat_errors"])[ii] * area / PAIR_WIDTH
+    pn = np.array(result["numerical_radii"])[ii] * area / PAIR_WIDTH
     fig, axes = plt.subplots(2, 1, figsize=(9, 7.6), sharex=True, constrained_layout=True)
     hist(axes[0], edges, cp, cpe, cpn)
     hist(axes[1], edges, pair, pe, pn)
@@ -182,20 +198,9 @@ def plot(folder, result, cfg):
         ax.legend(fontsize=9)
     axes[0].set_ylabel(r"$CP(\Delta\phi)$ [rad$^{-1}$]")
     axes[1].set(ylabel=r"$d\sigma_{\rm pair}/d\Delta\phi$ [mb / rad]", xlabel=r"$\Delta\phi$ [rad]")
-    axes[1].set_xticks(
-        [-math.pi / 2, 0, math.pi / 2, math.pi, 3 * math.pi / 2],
-        [r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$", r"$3\pi/2$"],
-    )
-    message = (
-        "Signed trigger denominator resolved at normal-approximation 95% level"
-        if summary["trigger_resolved_positive_95"]
-        else "TRIGGER DENOMINATOR UNRESOLVED: CP is diagnostic; raw pair yield is provided separately"
-    )
-    if not summary.get("trigger_numerically_resolved", True):
-        message = "NUMERICAL DENOMINATOR INTERVAL INCLUDES ZERO: CP bounds are unbounded; raw pair yield is provided"
-    cuts = f"eta: {measurement['eta'][0]}-{measurement['eta'][1]}; trigger pT: {measurement['trigger_pt'][0]}-{measurement['trigger_pt'][1]} GeV; associate pT: {measurement['associate_pt'][0]}-{measurement['associate_pt'][1]} GeV"
+    pi_ticks(axes[1])
     axes[0].set_title(
-        pilot + "Complete signed S + H; 15 degree bins; one-standard-error bars\n" + notes,
+        "Complete signed S + H; 15 degree bins; one-standard-error bars\n" + notes,
         fontsize=11,
     )
     fig.supxlabel(
@@ -221,6 +226,12 @@ def plot(folder, result, cfg):
             )
         )
     csvfile(folder / "dihadron_CP_15deg.csv", cp_rows)
+    return edges, cp, cpe, cpn
+
+
+def plot_overview(folder, spectra, measurement, cp_histogram, notes, cuts, message):
+    """Plot the pT spectrum, the eta spectrum and CP side by side."""
+    edges, cp, cpe, cpn = cp_histogram
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), constrained_layout=True)
     hist(axes[0], **spectra["pt"])
     axes[0].set(
@@ -243,14 +254,33 @@ def plot(folder, result, cfg):
         ylabel=r"$CP$ [rad$^{-1}$]",
         title="Dihadron CP; 15 degree bins",
     )
-    axes[2].set_xticks(
-        [-math.pi / 2, 0, math.pi / 2, math.pi, 3 * math.pi / 2],
-        [r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$", r"$3\pi/2$"],
-    )
+    pi_ticks(axes[2])
     axes[2].axvline(math.pi, color=".6", ls=":", lw=0.8)
-    fig.suptitle(pilot + "New hard + native shower: signed S + H\n" + notes, fontsize=12)
+    fig.suptitle("New hard + native shower: signed S + H\n" + notes, fontsize=12)
     fig.supxlabel(cuts + "\n" + message, fontsize=9)
     savefig(fig, folder / "spectra_overview.png")
+
+
+def plot(folder, result, cfg):
+    """Write every single-hadron and dihadron figure and CSV file of one run, and PLOTS.json."""
+    folder = Path(folder)
+    measurement = result["measurement"]
+    summary = result["summary"]
+    area = float(cfg["target"]["S_perp_mb"])
+    notes = run_notes(summary, cfg)
+    eta_width = measurement["eta"][1] - measurement["eta"][0]
+    spectra = single_spectra(folder, result, area, eta_width)
+    plot_single(folder, spectra, measurement, notes)
+    message = (
+        "Signed trigger denominator resolved at normal-approximation 95% level"
+        if summary["trigger_resolved_positive_95"]
+        else "TRIGGER DENOMINATOR UNRESOLVED: CP is diagnostic; raw pair yield is provided separately"
+    )
+    if not summary.get("trigger_numerically_resolved", True):
+        message = "NUMERICAL DENOMINATOR INTERVAL INCLUDES ZERO: CP bounds are unbounded; raw pair yield is provided"
+    cuts = f"eta: {measurement['eta'][0]}-{measurement['eta'][1]}; trigger pT: {measurement['trigger_pt'][0]}-{measurement['trigger_pt'][1]} GeV; associate pT: {measurement['associate_pt'][0]}-{measurement['associate_pt'][1]} GeV"
+    cp_histogram = plot_cp(folder, result, area, notes, cuts, message)
+    plot_overview(folder, spectra, measurement, cp_histogram, notes, cuts, message)
     metadata = dict(
         status="PLOTTED_COMPLETE_SIGNED_RESULTS",
         phase="production",

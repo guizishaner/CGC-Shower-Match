@@ -1,7 +1,6 @@
 // Evolve the final gluon and its descendants on a closed fake-endpoint string.
 #include "Pythia8/ShowerModel.h"
 #include "joint_shower.hpp"
-#include "joint_shower.hpp"
 #include "event_io.hpp"
 #include "coupling.hpp"
 #include <memory>

@@ -8,14 +8,14 @@ from pathlib import Path
 from generator.analysis.observables import valid_angular_bins
 from generator.analysis.plots import csvfile, hist, plot_components, savefig, single_density
 from generator.analysis.spectra import analyze, peak_summary
-from generator.files import read as events_read, save as events_save
+from generator.files import read, save
 from generator.hard.models import width_parameters
 
 def load_spectrum(run):
     run = Path(run)
-    config = events_read(run / "CONFIG.json")
+    config = read(run / "CONFIG.json")
     config["target"]["gbw"] = width_parameters(config["target"]["gbw"])
-    result = events_read(run / "analysis" / "RESULT.json")
+    result = read(run / "analysis" / "RESULT.json")
     measurement = result["measurement"]
     summary = result["summary"]
     if not (summary["complete_S_plus_H"] and summary["negative_weights_kept"]):
@@ -118,7 +118,7 @@ def compare(first_run, second_run, output):
     mu0, q_stop = config["hard"]["mu0_GeV"], config["scales"]["Q_stop_I_GeV"]
     note = (rf"${eta_lo:g}<\eta<{eta_hi:g}$, trigger {tr_lo:g}–{tr_hi:g} GeV, "
             f"associate {as_lo:g}–{as_hi:g} GeV · {s_count:,} S and {h_count:,} H draws per curve"
-            "\n" rf"$\mu_0={mu0:g}$ GeV, $Q_{{\mathrm{{stop,I}}}}={q_stop:g}$ GeV"
+            "\n"  rf"$\mu_0={mu0:g}$ GeV, $Q_{{\mathrm{{stop,I}}}}={q_stop:g}$ GeV"
             " · Bars give one statistical standard error. Shading gives numerical bounds.")
     unresolved = [
         f"Q0²={width:g} GeV²" for width, (_, _, result, _) in zip(widths, samples)
@@ -133,7 +133,7 @@ def compare(first_run, second_run, output):
     csvfile(output / "single_hadron_pt_comparison.csv", tables[0])
     csvfile(output / "dihadron_CP_15deg_comparison.csv", tables[1])
     paired["sector_plot_available"] = plot_components(output, [(c, result) for _, c, result, _ in samples])
-    events_save(output / "SUMMARY.json", paired)
+    save(output / "SUMMARY.json", paired)
     if not paired["paired_available"]:
         warnings.warn("Paired peak errors are unavailable. " + paired["reason"], stacklevel=2)
 

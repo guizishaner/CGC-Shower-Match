@@ -4,7 +4,6 @@ import json
 import math
 import mpmath as mp
 import numpy as np
-from fractions import Fraction
 from functools import lru_cache
 from scipy.interpolate import RectBivariateSpline
 
@@ -16,16 +15,16 @@ from generator.events.proposals import (
     normal_mixture,
 )
 from generator.hard.common_fraction import CommonXHard, Estimate
-from generator.hard.models import NativePDF, width_parameters
+from generator.hard.models import NativePDF, hard_dipole, width_parameters
 from generator.hard.physical_fraction import BornPoint, PHYSICAL_SCHEME_ID, PhysicalXHard, RealPoint
 from generator.kernels.four_point import (
     blocks,
     companion,
-    finite_inelastic as k1_four_point_finite_inelastic,
+    finite_inelastic,
     four_point_rules,
 )
 from generator.kernels.inclusive import (
-    adjoint as k1_inclusive_adjoint,
+    adjoint,
     adjoint_log_fourier,
     fundamental,
     inclusive,
@@ -50,7 +49,7 @@ def mgbw_four_point(p1, p2, beta, mu0, *, include_elastic=True):
     """Return the locally subtracted four-point value with optional elastic add-back."""
     p, q = (np.asarray(v, dtype=float) for v in (p1, p2))
     coarse, fine = (
-        k1_four_point_finite_inelastic(p, q, float(beta), float(mu0), table, order)
+        finite_inelastic(p, q, float(beta), float(mu0), table, order)
         for table, order in zip(four_point_rules(), (20, 32))
     )
     value = mp.mpf(fine["finite_inelastic"])
@@ -245,8 +244,6 @@ def build_confirmed_hard(config, *, pdf, alpha):
     if config["hard"].get("colour_prescription") != "LC_subtraction_then_exact_CF":
         raise ValueError("Explicit LC subtraction then finite exact-CF prescription required")
 
-    from generator.hard.models import hard_dipole
-
     dipole = hard_dipole(config["target"])
     mu_min = mp.mpf(config["hard"]["mu_min_GeV"])
     target_binding = json.dumps(config["target"]["gbw"], sort_keys=True, separators=(",", ":"))
@@ -342,14 +339,6 @@ def matched_h(hard: Estimate, counters, *, digits=90):
             hard.value - mp.fsum(v.value for v in counters),
             hard.error + mp.fsum(v.error for v in counters),
         )
-
-
-def rational_weight(value, *, digits=90):
-    """Losslessly preserve the represented decimal, including tiny nonzero tails."""
-    if not mp.isfinite(value):
-        raise ValueError("Finite represented weight is required")
-    f = Fraction(mp.nstr(value, digits, strip_zeros=False))
-    return dict(numerator=str(f.numerator), denominator=str(f.denominator))
 
 
 class HardTableCoefficients:
@@ -539,7 +528,7 @@ class HardGluonProjection:
         aq, ag = p/np.sqrt(beta), np.broadcast_to(q/np.sqrt(beta),np.shape(p))
         if np.any(aq > self.axis[-1]) or np.any(ag > self.axis[-1]):
             raise ValueError("Dimensionless H projection outside its interpolation domain")
-        log_shift = 2*np.pi*fundamental(aq*aq)*k1_inclusive_adjoint(ag*ag)*np.log(self.mu/np.sqrt(beta))
+        log_shift = 2*np.pi*fundamental(aq*aq)*adjoint(ag*ag)*np.log(self.mu/np.sqrt(beta))
         mean = self.inelastic.ev(aq,ag)
         inelastic = (mean-log_shift)/beta**2
         fd = np.fromiter((self.pdf.member.xfxQ2(self.pdg,float(x),float(t))

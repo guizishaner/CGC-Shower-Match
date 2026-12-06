@@ -1,16 +1,15 @@
 """Calculate parton states, signed weights and shower requests."""
 
-import json
 import math
 import mpmath as mp
 from collections import Counter
 from decimal import Decimal as D, localcontext
-from pathlib import Path
 
 from generator.config import root_s, root_s_decimal, settings
-from generator.hard.coefficients import matched_h
+from generator.hard.coefficients import gluon_phase, matched_h
 from generator.hard.common_fraction import Estimate
 from generator.hard.physical_fraction import BornPoint, RealPoint
+from generator.events.phase_space import local_region
 
 P4 = ["E", "px", "py", "pz"]
 
@@ -147,7 +146,8 @@ def h_classes(pdf, pdg, x, cap):
     return [(-3, pv), (-2, 1 - pv)]
 
 
-def prepared_H(r, pdg, companion):
+def h_start_scale(r):
+    """Shower start scale of a real-emission point, as selected by scales.Q_start_H."""
     x1, x2 = mp.mpf(r.x1), mp.mpf(r.x2)
     z = x1 / (x1 + x2)
     p1, p2 = tuple(map(mp.mpf, r.p1)), tuple(map(mp.mpf, r.p2))
@@ -157,6 +157,14 @@ def prepared_H(r, pdg, companion):
         cap = float(
             mp.sqrt((x1 + x2) * (mp.fsum(v * v for v in p1) / x1 + mp.fsum(v * v for v in p2) / x2))
         )
+    return cap
+
+
+def prepared_H(r, pdg, companion):
+    """Real-emission partons, colour graph and shower metadata of one H point and companion class."""
+    x1, x2 = mp.mpf(r.x1), mp.mpf(r.x2)
+    p1, p2 = tuple(map(mp.mpf, r.p1)), tuple(map(mp.mpf, r.p2))
+    cap = h_start_scale(r)
     graph = dict(incoming=[503, 0], target=[501, 503], q=[502, 0], g=[501, 502])
     if pdg < 0:
         graph = {k: list(reversed(v)) for k, v in graph.items()}
@@ -179,15 +187,7 @@ def prepared_H(r, pdg, companion):
         kick_y=0,
         companion=companion,
     )
-    return (
-        dict(
-            real=real,
-            meta=meta,
-            xA=xa,
-            K=K,
-        ),
-        cap,
-    )
+    return dict(real=real, meta=meta, xA=xa, K=K)
 
 
 def real_point(p):
@@ -197,12 +197,12 @@ def real_point(p):
 
 def hard_requests(r, pdg, pdf, weight, error, *, channel, prefix="H"):
     """Use one H colour and shower prescription for real and counter events."""
-    _, cap = prepared_H(r, pdg, -2)
+    cap = h_start_scale(r)
     xp = mp.mpf(r.x1) + mp.mpf(r.x2)
     for companion, probability in h_classes(pdf, pdg, xp, cap):
         if probability == 0:
             continue
-        prepared, _ = prepared_H(r, pdg, companion)
+        prepared = prepared_H(r, pdg, companion)
         yield dict(
             key=f"{prefix}_class{companion}",
             kind="H",
@@ -476,92 +476,88 @@ def short_string_bound(visible, measurement):
     return forward + [charged] * (len(measurement["eta_edges"]) + 3)
 
 
-read = lambda p: json.loads(Path(p).read_bytes())
+def requests(draw, pdf, config, tables, evaluated, subtraction=None):
+    """Return shower requests and hard coefficients without writing run files.
 
-
-def save(path, data):
-    Path(path).write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
-
-
-def requests(draw, pdf, cfg, out, tables, evaluated, subtraction=None):
-    """Form the requests from the table result and, inside the local region, the native counters."""
-    den = mp.mpf(draw["N"]) * mp.mpf(draw["proposal_density"])
-    assert den > 0
-    records = []
+    A Born draw produces a quark request and a matched gluon request. A real
+    draw produces the matched pair requests and a finite quark compensator.
+    Every weight includes the draw count and proposal-density normalization.
+    """
+    normalization = mp.mpf(draw["N"]) * mp.mpf(draw["proposal_density"])
+    assert normalization > 0
     target_X, coefficient = evaluated
     hard = dict(scheme=tables.scheme, target_X=str(target_X), hard_source="table")
     if coefficient is None:
         return [], dict(hard, support_zero=True)
+
     if draw["category"] == "B":
-        p = draw["point"]
-        b = BornPoint(p["x"], tuple(p["p"]))
-        inc = coefficient
+        point = draw["point"]
+        born_point = BornPoint(point["x"], tuple(point["p"]))
         hard.update(
-            Born=str(inc["Born"]),
-            Born_error=str(inc["Born_error"]),
-            Nq=dict(value=str(inc["Nq"].value), error=str(inc["Nq"].error)),
-            Ng=dict(value=str(inc["Ng"].value), error=str(inc["Ng"].error)),
+            Born=str(coefficient["Born"]),
+            Born_error=str(coefficient["Born_error"]),
+            Nq=dict(value=str(coefficient["Nq"].value), error=str(coefficient["Nq"].error)),
+            Ng=dict(value=str(coefficient["Ng"].value), error=str(coefficient["Ng"].error)),
             CDR_finite_retained=True,
         )
-        save(out / "HARD.json", hard)
-        born = born_from_state(b, draw["pdg"])
-        prepared = quark_input(b, draw["pdg"])
-        terms = [term("Nq_baseline", inc["Nq"].value / den, inc["Nq"].error / den)]
-        records.append(
-            dict(
-                key="Sq_born",
-                kind="Sq",
-                born=born,
-                prepared=prepared,
-                terms=terms,
-            )
+        quark = dict(
+            key="Sq_born",
+            kind="Sq",
+            born=born_from_state(born_point, draw["pdg"]),
+            prepared=quark_input(born_point, draw["pdg"]),
+            terms=[term("Nq_baseline", coefficient["Nq"].value / normalization,
+                        coefficient["Nq"].error / normalization)],
         )
-        from generator.hard.coefficients import gluon_phase
 
-        gluon, gluon_den, low = gluon_phase(draw, cfg)
+        gluon, gluon_normalization, low = gluon_phase(draw, config)
         projection = tables.gluon_projection(draw["pdg"])
         pt, x = math.hypot(*gluon.p), float(gluon.x)
         before = projection.integrate(pt, x, 8)
         integral, radius = projection.integrate(pt, x, 16, numeric=True)
-        ng = Estimate(0) if low else inc["Ng"]
+        ng = Estimate(0) if low else coefficient["Ng"]
         net = ng.value - integral
         numerical = ng.error + abs(integral - before) + radius
-        records.append(dict(key="Sg_matched", kind="Sg", prepared=prepared_gluon(gluon, 0),
-                            terms=[term("Sg_matching", net / gluon_den, numerical / gluon_den)]))
-        hard["gluon_projection"] = dict(low_strip=low, integral=integral, order_shift=integral-before,
-                                         geometry_error=radius, coefficient=str(net))
-    else:
-        from generator.events.phase_space import local_region
+        gluon_request = dict(
+            key="Sg_matched", kind="Sg", prepared=prepared_gluon(gluon, 0),
+            terms=[term("Sg_matching", net / gluon_normalization, numerical / gluon_normalization)],
+        )
+        hard["gluon_projection"] = dict(
+            low_strip=low, integral=integral, order_shift=integral-before,
+            geometry_error=radius, coefficient=str(net),
+        )
+        return [quark, gluon_request], hard
 
-        r = real_point(draw["point"])
-        h = coefficient
-        local = local_region(r)
-        if local != (subtraction is not None):
-            raise ValueError("Native counters are required exactly inside the local region")
-        if subtraction is None:
-            subtraction = dict(I=Estimate(0), F=Estimate(0))
-        matched = matched_h(h, subtraction.values())
-        hard.update(
-            H=dict(value=str(h.value), error=str(h.error)),
-            H_matching=dict(value=str(matched.value), error=str(matched.error)),
-            D_ISR=str(subtraction["I"].value),
-            D_FSR=str(subtraction["F"].value),
-            local_MC_counter=local,
-            complete_H_gate=bool(h.error <= mp.mpf(str(cfg["numerics"]["event_relative"])) * abs(h.value)),
-            finite_S_compensators=True,
+    pair = real_point(draw["point"])
+    local = local_region(pair)
+    if local != (subtraction is not None):
+        raise ValueError("Native counters are required exactly inside the local region")
+    if subtraction is None:
+        subtraction = dict(I=Estimate(0), F=Estimate(0))
+    matched = matched_h(coefficient, subtraction.values())
+    hard.update(
+        H=dict(value=str(coefficient.value), error=str(coefficient.error)),
+        H_matching=dict(value=str(matched.value), error=str(matched.error)),
+        D_ISR=str(subtraction["I"].value),
+        D_FSR=str(subtraction["F"].value),
+        local_MC_counter=local,
+        complete_H_gate=bool(
+            coefficient.error <= mp.mpf(str(config["numerics"]["event_relative"]))
+            * abs(coefficient.value)
+        ),
+        finite_S_compensators=True,
+    )
+    states = list(hard_requests(
+        pair, draw["pdg"], pdf, matched.value / normalization, matched.error / normalization,
+        channel="H_matching",
+    ))
+    states.append(
+        dict(
+            key="finite_Sq",
+            kind="Sq_finite_compensator",
+            prepared=quark_input(BornPoint(pair.x1, pair.p1), draw["pdg"]),
+            terms=[term("H_to_Sq_finite", -coefficient.value / normalization,
+                        coefficient.error / normalization)],
+            Born_order=0,
         )
-        save(out / "HARD.json", hard)
-        records.extend(hard_requests(r, draw["pdg"], pdf, matched.value / den, matched.error / den,
-                                     channel="H_matching"))
-        bq = BornPoint(r.x1, r.p1)
-        prepared = quark_input(bq, draw["pdg"])
-        records.append(
-            dict(
-                key="finite_Sq",
-                kind="Sq_finite_compensator",
-                prepared=prepared,
-                terms=[term("H_to_Sq_finite", -h.value / den, h.error / den)],
-                Born_order=0,
-            )
-        )
-    return records, hard
+    )
+    return states, hard

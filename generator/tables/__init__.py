@@ -3,44 +3,18 @@
 import math
 
 H_FIELDS = ("regular", "pole", "linear", "difference")
-
-
 S_FIELDS = ("Born", "Nq", "Ng")
-
-
 H_AXES = ("p1T_GeV", "p2T_GeV", "z", "delta_phi_rad", "XH", "xp")
-
-
 S_AXES = ("pBT_GeV", "x", "XB")
-
-
 H_GEOMETRY_AXES = ("p1T_GeV", "p2T_GeV", "delta_phi_rad", "XH")
-
-
 H_GEOMETRY_DTYPE = [("W4", "<f8"), ("W4_error", "<f8")]
-
-
 H_CELL_DTYPE = [("residual", "<f8"), ("center_error", "<f8")]
-
-
 H_REPRESENTATION = "mgbw_W4_geometry_v1"
-
-
 H_INELASTIC_FIELD = "W4_finite_inelastic"
-
-
 H_INELASTIC_DTYPE = [(H_INELASTIC_FIELD, "<f8"), ("W4_error", "<f8")]
-
-
 H_INELASTIC_REPRESENTATION = "w4_finite_inelastic_v1"
-
-
 TABLE_FORMAT_VERSION = 4
-
-
 SUPPORTED_TABLE_VERSIONS = (1, 2, 3, TABLE_FORMAT_VERSION)
-
-
 TABLE_STEMS = {"S": "single_inclusive_coefficients", "H": "w4_finite_inelastic"}
 
 

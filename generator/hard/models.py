@@ -63,11 +63,6 @@ class MGBW:
             return t * t * ((0.5 - logarithm) / 2 + t * t * (1.25 - logarithm) / 16)
         return 1.0 - self.S_F(r, x)
 
-    def log_S(self, kT, x):
-        if not math.isfinite(kT) or kT < 0:
-            raise ValueError("Transverse momentum must be finite and nonnegative")
-        beta = self.beta(x)
-        return -math.log(math.pi * beta) - 2 * math.log1p(kT * kT / beta)
 
     def S(self, kT, x):
         if not math.isfinite(kT) or kT < 0:
@@ -151,10 +146,6 @@ class PythiaCoupling:
         if getattr(self, "handle", None):
             self.lib.gbw_alpha_destroy(self.handle)
             self.handle = None
-
-
-def native_coupling(provider):
-    return provider.alpha
 
 
 class NativePDF:

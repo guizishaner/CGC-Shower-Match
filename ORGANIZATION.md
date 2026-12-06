@@ -31,7 +31,7 @@
 | --- | --- |
 | `cli.py`, `__main__.py` | Command-line entry points |
 | `config.py` | Read and validate configurations; `configure` selects the settings for the process. Validation alone does not select them. |
-| `files.py` | JSON records, event files and signed decimal weights |
+| `files.py` | Reading and writing JSON files and tab-separated tables |
 | `programs.py` | Native parameter files, fragmentation cards, environment and CMake execution |
 | `kernels/build.py` | Build, shard and publish coordinate and gluon kernel caches |
 | `kernels/coordinate.py` | Coordinate integration, cache loading and H quadrature recipes |
@@ -61,10 +61,24 @@ subpackages are `kernels`, `hard`, `tables`, `events` and `analysis`.
 The package has no import cycles; `python tests/import_graph.py --check`
 enforces this, counting imports inside functions.
 
-For one hard draw, `events.run.point` evaluates the hard table,
-calls `events.shower.local_counters` (C++ only where `local_region` applies),
-forms requests with `events.partons.requests` (no C++), and runs
-`events.shower.run_response` for every request and history.
+To follow one hard draw, start at `events.run.point`:
+
+1. `tables.evaluate(draw)` returns the target momentum fraction and hard
+   coefficients. It returns no coefficient outside physical support. It first
+   tries the saved table; missing coverage or insufficient interpolation
+   precision invokes `HardTables.direct` at that point.
+2. `events.shower.local_counters` evaluates the native ISR and FSR counters
+   for a real-emission draw in `local_region`. It returns `None` otherwise.
+3. `events.partons.requests` returns the shower requests and hard coefficient
+   record. A Born draw produces `Sq_born` and `Sg_matched`. A real-emission
+   draw produces the H colour-class requests and `finite_Sq`. Request formation
+   writes no files; `point` writes `HARD.json` and `REQUESTS.json`.
+4. `events.shower.run_response` processes each request and history. `Sg`
+   uses gluon FSR; `H` uses PB recoil, joint ISR/FSR and a primordial kick;
+   quark requests use joint ISR/FSR. Lund fragmentation follows each shower.
+5. `events.run.physical_response` combines the signed responses, dividing by
+   the configured history and fragmentation counts. `process_shard` writes
+   the combined result to the event journal.
 
 ## C++ programs (`event_evolution/`)
 
@@ -75,7 +89,7 @@ forms requests with `events.partons.requests` (no C++), and runs
 | `native_if` | `joint_shower.cpp` + modified PYTHIA showers | Joint ISR and FSR from the hard partons |
 | `pb_recoil` | `pb_recoil.cpp`, `pb_shower.cpp` | Small-x PB evolution with recoil on the hard descendants |
 | `pb_resume` | same sources, `PB_RESUME=1` | Continues a retained PB history; certified support and scale bounds, at most 8 panel refinements, `timeScore` left at zero |
-| `pb_boundary` | `pb_boundary.cpp`, `pb_shower.cpp`, `PB_RESUME=1` | Continues a retained PB history on a narrow support interval |
+| `pb_boundary` | `pb_boundary.cpp` | Continues a retained PB history on a narrow support interval |
 | `gluon_fsr` | `gluon_shower.cpp` | FSR of the single-gluon state |
 | `endstage` | `fragmentation.cpp` | Primordial transverse momentum and Lund fragmentation |
 | `first_rates.so`, `libgbw_coupling.so` | `first_emission.cpp`, `coupling.cpp` | First-emission rates and the shared coupling, loaded from Python with ctypes |
@@ -92,10 +106,10 @@ The 12 headers under `include/` group related definitions:
 | --- | --- |
 | `event.hpp`, `event_io.hpp` | Event records, kinematics, shower geometry callbacks and table serialization |
 | `parameters.hpp`, `coupling.hpp`, `precision.hpp` | Runtime parameters, shared coupling and multiprecision arithmetic |
-| `joint_shower.hpp` | Native FSR cutoff checks and numerical four-momentum closure |
-| `pb_shower.hpp` | Angular proposals, logarithmic evolution clock and shower interface |
+| `joint_shower.hpp` | Native FSR cutoff setting and numerical four-momentum closure; `ProjectionRefused` marks a candidate outside the closure support |
+| `pb_shower.hpp` | Uniform azimuthal proposal, logarithmic evolution clock and shower interface |
 | `pb_density.hpp` | Target densities and their proposal bounds |
-| `pb_recoil.hpp` | Recoil support and certified recoil and scale bounds |
+| `pb_recoil.hpp` | `PhysicalBudget` (hard-descendant recoil and beam budget), recoil support and certified recoil and scale bounds |
 | `pb_resume.hpp`, `pb_boundary.hpp` | Retained histories and boundary completion |
 | `coordinate_kernel.hpp` | Standalone coordinate integrand |
 

@@ -110,11 +110,6 @@ class RuntimeParameters {
             throw std::runtime_error("Invalid native integer");
         return int(v);
     }
-    double numberOr(const std::string &name, double fallback) const {
-        if (!loaded)
-            throw std::runtime_error("Native parameters are not initialized");
-        return values.count(name) ? number(name) : fallback;
-    }
 };
 inline RuntimeParameters &parameters() {
     static RuntimeParameters value;

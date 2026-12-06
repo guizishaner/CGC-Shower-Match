@@ -1,25 +1,16 @@
 #pragma once
 
-// Provide equivalent number-density weights for the PB dz/z sampler.
+// PB target density: number-density weights for the dz/z sampler, the dipole TMD ratio and its
+// veto bound, the dipole inputs built from the native parameters, and the proposal cells.
+#include "coupling.hpp"
+#include "event.hpp"
+#include "pb_shower.hpp"
+#include <algorithm>
+#include <memory>
+#include <queue>
 #include <utility>
-
-namespace incoming {
-class PBTargetDensity {
-  public:
-    virtual ~PBTargetDensity() = default;
-    virtual double coupling(double scale2) const = 0;
-    virtual std::pair<double, double> numberLogs(double x, double k2, double parentX,
-                                                 double parentK2, double mu) const = 0;
-    virtual double ratioBound(double x, double k, double zLo, double zHi,
-                              std::pair<double, double> parentK, double muLo,
-                              double muHi) const = 0;
-};
-} // namespace incoming
 
 // Bound the target transverse momentum over a PB proposal rectangle.
-#include "event.hpp"
-#include <algorithm>
-#include <utility>
 
 namespace incoming {
 inline std::pair<double, double> daughterMomentumRange(double k, double qLo, double qHi,
@@ -43,25 +34,13 @@ inline std::pair<double, double> daughterMomentumRange(double k, double qLo, dou
 } // namespace incoming
 
 // Evaluate the pA dipole TMD ratio and its veto bound without a TMD grid.
-#include "event.hpp"
 
-#include <algorithm>
 
 namespace incoming {
 using Interval = std::pair<double, double>;
 
-// A numerical dipole can supply its momentum-space transform directly.
-// Bounds enclose every x and k in the supplied intervals.
-class FundamentalDipole {
-  public:
-    virtual ~FundamentalDipole() = default;
-    virtual double saturationScale2(double x) const = 0;
-    virtual Interval saturationBounds(Interval x) const = 0;
-    virtual double logTransverseFactor(double x, double k2) const = 0;
-    virtual double logTransverseUpper(Interval x, Interval k) const = 0;
-};
-
-class MGBWDipole final : public FundamentalDipole {
+// The MGBW dipole in momentum space. Bounds enclose every x and k in the supplied intervals.
+class MGBWDipole {
   public:
     MGBWDipole(double b0, double x0, double lambda)
         : b0_(b0), x0_(x0), lambda_(lambda) {
@@ -69,21 +48,21 @@ class MGBWDipole final : public FundamentalDipole {
             throw std::domain_error("Invalid MGBW PB width");
     }
 
-    double saturationScale2(double x) const override {
+    double saturationScale2(double x) const {
         if (!(0 < x && x <= 1.))
             throw std::domain_error("Dipole PB x outside (0,1]");
         return b0_ * std::pow(x0_ / x, lambda_);
     }
 
-    Interval saturationBounds(Interval x) const override {
+    Interval saturationBounds(Interval x) const {
         return {saturationScale2(x.second), saturationScale2(x.first)};
     }
 
-    double logTransverseFactor(double x, double k2) const override {
+    double logTransverseFactor(double x, double k2) const {
         return logShape(k2 / saturationScale2(x));
     }
 
-    double logTransverseUpper(Interval x, Interval k) const override {
+    double logTransverseUpper(Interval x, Interval k) const {
         const auto [bMin, bMax] = saturationBounds(x);
         const double uMin = k.first * k.first / bMax;
         const double uMax = k.second * k.second / bMin;
@@ -100,9 +79,9 @@ class MGBWDipole final : public FundamentalDipole {
     double b0_, x0_, lambda_;
 };
 
-class DipolePBDensity final : public PBTargetDensity {
+class DipolePBDensity {
   public:
-    DipolePBDensity(const FundamentalDipole &dipole, std::function<double(double)> alpha,
+    DipolePBDensity(const MGBWDipole &dipole, std::function<double(double)> alpha,
                     std::function<double(double, double)> alphaUpper,
                     std::vector<double> knots, double beta0, double kMin)
         : dipole_(dipole), alpha_(std::move(alpha)), alphaUpper_(std::move(alphaUpper)),
@@ -112,7 +91,7 @@ class DipolePBDensity final : public PBTargetDensity {
         std::sort(knots_.begin(), knots_.end());
     }
 
-    double coupling(double scale2) const override {
+    double coupling(double scale2) const {
         return alpha_(scale2);
     }
 
@@ -138,7 +117,7 @@ class DipolePBDensity final : public PBTargetDensity {
     }
 
     std::pair<double, double> numberLogs(double x, double k2, double parentX,
-                                         double parentK2, double mu) const override {
+                                         double parentK2, double mu) const {
         if (parentK2 < kMin_ * kMin_)
             return {-std::numeric_limits<double>::infinity(), 0};
         if (!(k2 >= kMin_ * kMin_ && std::isfinite(k2) && std::isfinite(parentK2)))
@@ -156,7 +135,7 @@ class DipolePBDensity final : public PBTargetDensity {
     }
 
     double ratioBound(double x, double k, double zLo, double zHi, Interval parentK,
-                      double muLo, double muHi) const override {
+                      double muLo, double muHi) const {
         if (k < kMin_ || parentK.second < kMin_)
             return -std::numeric_limits<double>::infinity();
         if (!(x <= zLo && zLo <= zHi && zHi <= 1 && 0 < muLo && muLo <= muHi))
@@ -207,7 +186,7 @@ class DipolePBDensity final : public PBTargetDensity {
     }
 
     static constexpr double normalization_ = 3. / (2. * pi);
-    const FundamentalDipole &dipole_;
+    const MGBWDipole &dipole_;
     std::function<double(double)> alpha_;
     std::function<double(double, double)> alphaUpper_;
     std::vector<double> knots_;
@@ -216,10 +195,6 @@ class DipolePBDensity final : public PBTargetDensity {
 } // namespace incoming
 
 // Construct the direct momentum-space dipole input for the PB shower.
-
-#include "coupling.hpp"
-#include <memory>
-
 namespace incoming {
 inline double nativeCouplingUpper(double lo, double hi, const std::vector<double> &knots) {
     if (!(0. < lo && lo <= hi))
@@ -252,32 +227,26 @@ class NativePBInputs {
             }, knots, parameters().number("pb_beta0"), parameters().number("pb_kT_min_GeV"));
     }
 
-    const PBTargetDensity &density() const { return *density_; }
+    const DipolePBDensity &density() const { return *density_; }
     std::size_t proposalCellBudget() const {
         const auto configured = parameters().integer("pb_cell_limit");
         return std::min(configured, 512);
     }
 
   private:
-    std::unique_ptr<FundamentalDipole> dipole_;
-    std::unique_ptr<PBTargetDensity> density_;
+    std::unique_ptr<MGBWDipole> dipole_;
+    std::unique_ptr<DipolePBDensity> density_;
 };
 } // namespace incoming
 
 // Construct certified PB proposal cells from the direct dipole density.
-
-
-#include "pb_shower.hpp"
-#include <algorithm>
-#include <queue>
 namespace incoming {
 inline std::vector<tmdshower::EnvelopeCell>
-targetEnvelope(const PBTargetDensity &density, double x, double kx, double ky, double lo, double hi, double q0,
-           double zCap, double rootS, double qTCap = std::numeric_limits<double>::infinity(),
-           double proposalLo = 0., double proposalHi = 1.,
-           std::function<bool(double, double, double, double, double, double)> possible = {},
-           std::function<bool(double, double, double)> centre = {}, std::size_t cellBudget = 0,
-           bool scoreTime = true) {
+targetEnvelope(const DipolePBDensity &density, double x, double kx, double ky, double lo, double hi, double q0,
+           double zCap, double rootS, double qTCap, double proposalLo, double proposalHi,
+           std::function<bool(double, double, double, double, double, double)> possible,
+           std::function<bool(double, double, double)> centre, std::size_t cellBudget,
+           bool scoreTime) {
     using Cell = tmdshower::EnvelopeCell;
     struct Node {
         Cell cell;
@@ -289,18 +258,14 @@ targetEnvelope(const PBTargetDensity &density, double x, double kx, double ky, d
     const double k = std::sqrt(kx * kx + ky * ky), angle = std::atan2(ky, kx);
     const std::size_t limit = cellBudget ? cellBudget : parameters().integer("pb_cell_limit");
     auto bound = [&](Cell c) {
-        c.angular = {};
-        if (possible && !possible(lo, hi, c.zlo, c.zhi, c.philo, c.phihi))
+        if (!possible(lo, hi, c.zlo, c.zhi, c.philo, c.phihi))
             return Node{c, -std::numeric_limits<double>::infinity(), 0};
         double qlo = std::max(q0, (1 - c.zhi) * lo), qhi = (1 - c.zlo) * hi;
-        if (possible) {
-            qhi = std::min(qhi, qTCap);
-            double guard =
-                2048 * std::numeric_limits<double>::epsilon() * (1 + std::abs(qlo) + std::abs(qhi));
-            qlo =
-                std::max(0., std::nextafter(qlo - guard, -std::numeric_limits<double>::infinity()));
-            qhi = std::nextafter(qhi + guard, std::numeric_limits<double>::infinity());
-        }
+        qhi = std::min(qhi, qTCap);
+        const double guard =
+            2048 * std::numeric_limits<double>::epsilon() * (1 + std::abs(qlo) + std::abs(qhi));
+        qlo = std::max(0., std::nextafter(qlo - guard, -std::numeric_limits<double>::infinity()));
+        qhi = std::nextafter(qhi + guard, std::numeric_limits<double>::infinity());
         if (qlo > qhi)
             return Node{c, -std::numeric_limits<double>::infinity(), 0};
         const auto recoil = daughterMomentumRange(k, qlo, qhi, c.philo - angle, c.phihi - angle);
@@ -314,7 +279,7 @@ targetEnvelope(const PBTargetDensity &density, double x, double kx, double ky, d
         auto &c = node.cell;
         const double z = .5 * (c.zlo + c.zhi), phi = .5 * (c.philo + c.phihi),
                      mu = std::sqrt(lo * hi), qc = (1 - z) * mu;
-        if (qc < q0 || qc > qTCap || (centre && !centre(mu, z, phi)))
+        if (qc < q0 || qc > qTCap || !centre(mu, z, phi))
             return;
         const auto densityLogs = density.numberLogs(x, k * k, x / z,
                                           std::pow(kx + qc * std::cos(phi), 2) +
@@ -327,7 +292,7 @@ targetEnvelope(const PBTargetDensity &density, double x, double kx, double ky, d
             throw std::runtime_error("PB target density bound failed centre check");
         // This refinement score does not enter the acceptance probability.
         double score = std::max(0., c.logBound - actual);
-        // pb_resume leaves timeScore at zero, as before, so only
+        // pb_resume leaves timeScore at zero, so only
         // EnvelopeTimePanelRequired narrows its time panel.
         if (scoreTime)
             c.timeScore = score * (hi - lo) / std::max(hi, 1e-300);
@@ -429,7 +394,7 @@ targetEnvelope(const PBTargetDensity &density, double x, double kx, double ky, d
             return 0.;
         const double mu = std::min(hi, std::max(std::sqrt(lo * hi), q0 / (1 - z)));
         const double qt = (1 - z) * mu;
-        if (qt > qTCap || (centre && !centre(mu, z, phi)))
+        if (qt > qTCap || !centre(mu, z, phi))
             return 0.;
         const auto recoil = daughterMomentumRange(k, qlo, qhi, phi - angle, phi - angle);
         const double upper = density.ratioBound(x, k, z, z, recoil, lo, hi);

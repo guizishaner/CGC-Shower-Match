@@ -18,7 +18,7 @@ from generator.events.partons import (
     lightcone,
     quark_input,
     term,
-    total as physical_total,
+    total,
 )
 from generator.events.phase_space import fsr_parent, inverse_f, inverse_i, lightfront, norm
 from generator.events.programs import evolve, shower_inputs
@@ -114,170 +114,6 @@ def sinmap(a, b, n):
     x, w = nodes(n)
     theta = PI * (1 + x) / 4
     return a + (b - a) * np.sin(theta) ** 2, w * (b - a) * np.sin(2 * theta) * PI / 4
-
-
-def guard(native, pdg, x, T, state, xmax):
-    entry = T
-    cut = floor_I()
-    records = []
-    z0 = x / xmax
-    while entry > floor_I():
-        lower = max(
-            floor_I(),
-            (
-                bottom_mass() ** 2
-                if entry > bottom_mass() ** 2
-                else charm_mass() ** 2 if entry > charm_mass() ** 2 else floor_I()
-            ),
-        )
-        zm = T / (T + lower)
-        kernel = None
-        if z0 < zm:
-            if state == "valence":
-                root = lambda z: (1 + math.sqrt(z)) / (1 - math.sqrt(z))
-                kernel = 2 * CF * math.log(root(zm) / root(z0))
-            else:
-                den = max(1e-10, float(native.component(pdg, x, entry, state)[0]))
-                g = max(0, float(native.xf(21, x, entry)[0]))
-                kernel = (
-                    2 * CF * 1.15 * math.log((1 - z0) / (1 - zm)) + 0.5 * 1.35 * (zm - z0) * g / den
-                )
-        records.append(dict(entry=entry, lower=lower, zmax=zm, kernel=kernel))
-        if kernel is not None and kernel < 1e-6:
-            cut = entry
-            break
-        if lower == floor_I():
-            break
-        entry = lower
-    return dict(cutoff=cut, records=records)
-
-
-def qT_fraction(t, z, T):
-    u = z * t / ((1 - z) * T)
-    ell = np.sqrt(np.maximum(0, t * (1 - u)))
-    a = u * u * T + ell * ell
-    b = 2 * u * math.sqrt(T) * ell
-    lo = np.divide(floor_I() - a, b, out=np.full_like(b, -np.inf), where=b > 0)
-    hi = np.divide(T - a, b, out=np.full_like(b, np.inf), where=b > 0)
-    out = (np.arccos(np.clip(lo, -1, 1)) - np.arccos(np.clip(hi, -1, 1))) / PI
-    out = np.where(b == 0, ((a >= floor_I()) & (a <= T)).astype(float), out)
-    return np.maximum(0, out)
-
-
-def native_angular_knots(t, T, zmin, zmax):
-    K = math.sqrt(T)
-    rt = math.sqrt(t)
-    cuts = [zmin, zmax]
-    for d in [-math.sqrt(floor_I()), math.sqrt(floor_I()), -K, K]:
-        disc = t - 4 * K * (d - K)
-        if disc < 0:
-            continue
-        for s in [-1, 1]:
-            for sign in [-1, 1]:
-                v = (s * rt + sign * math.sqrt(disc)) / (2 * K)
-                if 0 < v < 1:
-                    u = 1 - v * v
-                    z = u * T / (t + u * T)
-                    if zmin < z < zmax:
-                        cuts.append(z)
-    return sorted(set(cuts))
-
-
-def native_integrate_I(
-    native, born, meta, threshold, summary, lower=0, orders=(16, 32, 64, 128, 256, 512)
-):
-    T = born["cap"] ** 2
-    x = born["xp"]
-    pdg = born["pdg"]
-    xmax = float(summary["native_xMax"])
-    state = "valence" if int(meta["companion"]) == -3 else "sea"
-    technical = guard(native, pdg, x, T, state, xmax)
-    lo = max(floor_I(), lower, technical["cutoff"])
-    remaining = root_s() - float(born["xA"]) * root_s()
-    den = 1 - threshold / (root_s() * remaining)
-    zmin = max(x / xmax, x / den) if den > 0 and remaining > 0 else 1.0
-    if lo >= T or zmin >= 1:
-        return dict(status="PASS_EMPTY_NATIVE_I", A=0.0, error=0.0, values=[], guard=technical)
-    # zmax(t) > zmin is a quadratic support condition. Resolve its upper
-    # endpoint before quadrature so a narrow lens is not hidden in zeros.
-    limit = T * (1 - zmin) / zmin
-    discriminant = limit * (limit - 4 * TINY)
-    if discriminant <= 0:
-        return dict(status="PASS_EMPTY_NATIVE_I", A=0.0, error=0.0, values=[], guard=technical)
-    upper = min(T, math.nextafter((limit + math.sqrt(discriminant)) / 2, math.inf))
-    if lo >= upper:
-        return dict(status="PASS_EMPTY_NATIVE_I", A=0.0, error=0.0, values=[], guard=technical)
-    if len(orders) < 2:
-        raise ValueError("ISR rate integration needs at least two quadrature orders")
-    p0 = float(summary["native_pT0Ref"])
-    root = float(summary["native_rootS"])
-    ref = float(summary["native_ecmRef"])
-    power = float(summary["native_ecmPow"])
-    p0 = (
-        p0 * (root / ref) ** power
-        if int(summary["native_pT0parametrization"]) == 0
-        else p0 + power * math.log(root / ref)
-    )
-    knots = sorted(
-        set(
-            [lo, upper]
-            + [
-                v
-                for v in [charm_mass() ** 2, bottom_mass() ** 2, 2.25 - p0 * p0, 23.04 - p0 * p0]
-                if lo < v < upper
-            ]
-        )
-    )
-    values = []
-    for n in orders:
-        A = 0.0
-        for left, right in zip(knots, knots[1:]):
-            logt, wt = sinmap(math.log(left), math.log(right), n)
-            tt = np.exp(logt)
-            alpha = native.alpha(tt + p0 * p0)
-            for t, w, al in zip(tt, wt, alpha):
-                zmax = T * (t - TINY) / (t * t + T * (t - TINY))
-                if zmax <= zmin:
-                    continue
-                denominator = max(1e-10, float(native.component(pdg, x, t, state)[0]))
-                inner = 0.0
-                cuts = native_angular_knots(t, T, zmin, zmax)
-                for a, b in zip(cuts, cuts[1:]):
-                    y, wy = sinmap(math.log(a / (1 - a)), math.log(b / (1 - b)), n)
-                    z = 1 / (1 + np.exp(-y))
-                    W = native.component(pdg, x / z, t, state) / denominator
-                    raw = 0.5 * (1 + z * z) * W * (np.sqrt(z) if state == "valence" else 1 / 1.15)
-                    proposal = (
-                        2 / ((1 - z) * np.sqrt(z)) if state == "valence" else 2 * 1.15 / (1 - z)
-                    )
-                    inner += float(
-                        np.dot(
-                            wy, proposal * np.minimum(1, raw) * qT_fraction(t, z, T) * z * (1 - z)
-                        )
-                    )
-                A += w * al / (2 * PI) * CF * t / (t + p0 * p0) * inner
-        values.append(dict(order=n, A=float(A)))
-        if len(values) > 1:
-            err = abs(A - values[-2]["A"]) + abs(A) * 1e-10
-            if err <= settings()["numerics"]["event_relative"] * abs(A):
-                return dict(
-                    status="PASS_NATIVE_I_RATE",
-                    A=float(A),
-                    error=float(err),
-                    values=values,
-                    guard=technical,
-                    zmin=zmin,
-                    pT0=p0,
-                )
-    return dict(
-        status="REFUSED_NATIVE_I_CONVERGENCE",
-        A=float(A),
-        error=float(err),
-        values=values,
-        guard=technical,
-        zmin=zmin,
-        pT0=p0,
-    )
 
 
 def dipole(parent, recoiler):
@@ -461,6 +297,73 @@ def scale_knots(lo, hi, p, c, cuts, native):
     return sorted({lo, hi, *(t for t in points if lo < t < hi)})
 
 
+def isr_limits(xp, active, meta, summary):
+    """Return x_max, the smallest ISR z allowed by the beam remnant, and the valence or sea state."""
+    plus = xp*root_s()
+    ap, am, tx, ty = map(float, lightcone(*total(active)))
+    end, = close_beam(active, meta)
+    end_e, end_z = float(end["E"]), float(end["pz"])
+    rem_minus = root_s() - am - (end_e-end_z)
+    max_plus = root_s() - (ap-plus) - (end_e+end_z) - (tx*tx + ty*ty)/rem_minus
+    xmax = float(summary["native_xMax"])
+    state = "valence" if int(summary["initial_active_companion"]) == -3 else "sea"
+    return xmax, max(xp/xmax, plus/max_plus), state
+
+
+def envelope_stop(provider, pdg, xp, xmax, reduced, top, low, state):
+    """Return the scale below which the native ISR trial overestimate is under 1e-6, or None.
+
+    The scan descends from `top` through the charm and bottom thresholds to `low`, as the native
+    trial envelope does, for the valence or sea `state` of the incoming quark.
+    """
+    a = top
+    while a > low:
+        b = max(low, bottom_mass()**2 if a > bottom_mass()**2 else
+                charm_mass()**2 if a > charm_mass()**2 else low)
+        zm, z0 = reduced/(reduced+b), xp/xmax
+        if z0 < zm:
+            if state == "valence":
+                f = lambda z: (1 + math.sqrt(z))/(1 - math.sqrt(z))
+                overhead = 2*CF*math.log(f(zm)/f(z0))
+            else:
+                den = max(1e-10, float(provider.component(pdg, xp, a, state)[0]))
+                g = max(0., float(provider.xf(21, xp, a)[0]))
+                overhead = (2*CF*1.15*math.log((1-z0)/(1-zm))
+                            + .5*1.35*(zm-z0)*g/den)
+            if overhead < 1e-6:
+                return a
+        a = b
+    return None
+
+
+def recoil_u_integral(native, pdg, xp, state, t, p, m2_reduced, ulo, uhi, cuts, n):
+    """Integral over u at fixed t of the azimuth fraction inside the cuts times the accepted kernel.
+
+    Returns None when no u panel meets the cuts. Each panel uses an n-point sinmap rule.
+    """
+    bounds = recoil_angular_knots(t, p, ulo, uhi, cuts)
+    grid, weights = [], []
+    for u0, u1 in zip(bounds, bounds[1:]):
+        um = (u0+u1)/2
+        cm, rm = p*um, math.sqrt(t*(1-um))
+        if cm+rm <= cuts[0] or abs(cm-rm) >= cuts[1]:
+            continue
+        x, wx = sinmap(u0, u1, n)
+        grid.append(x)
+        weights.append(wx)
+    if not grid:
+        return None
+    u, wu = np.concatenate(grid), np.concatenate(weights)
+    z = m2_reduced*u / (t + m2_reduced*u)
+    center, radius = p*u, np.sqrt(t*(1-u))
+    fraction = azimuth_below(cuts[1], center, radius) - azimuth_below(cuts[0], center, radius)
+    den = max(1e-10, float(native.component(pdg, xp, t, state)[0]))
+    pdf = native.component(pdg, xp/z, t, state)
+    over = 1 / np.sqrt(z) if state == "valence" else 1.15
+    clip = np.minimum(over, .5*(1+z*z)*pdf/den)
+    return np.dot(wu, fraction*clip*m2_reduced/(t + m2_reduced*u))
+
+
 def recoil_integrate_I(native, born, active, summary, meta, lower):
     """Retain the actual light-quark ISR kernel and integrate the new azimuth gate."""
     hard, = [r for r in active if r["origin"] == "hard"]
@@ -469,14 +372,7 @@ def recoil_integrate_I(native, born, active, summary, meta, lower):
     plus = xp * root_s()
     hard_plus = float(hard["E"]) + float(hard["pz"])
     m2_reduced = plus * (p*p/hard_plus)
-    ap, am, tx, ty = map(float, lightcone(*physical_total(active)))
-    end, = close_beam(active, meta)
-    end_e, end_z = float(end["E"]), float(end["pz"])
-    rem_minus = root_s() - am - (end_e-end_z)
-    max_plus = root_s() - (ap-plus) - (end_e+end_z) - (tx*tx + ty*ty)/rem_minus
-    xmax = float(summary["native_xMax"])
-    zmin = max(xp/xmax, plus/max_plus)
-    state = "valence" if int(summary["initial_active_companion"]) == -3 else "sea"
+    xmax, zmin, state = isr_limits(xp, active, meta, summary)
     domain = dict(x_state=state, reduced_GeV2=m2_reduced, zmin=zmin)
     if float(summary["native_pT0Ref"]) != 0 or summary["hard_only_ISR"] != "1":
         raise ArithmeticError("The first rate must use the new zero-screening native clock")
@@ -486,24 +382,9 @@ def recoil_integrate_I(native, born, active, summary, meta, lower):
     if lo >= cap*cap or zmin >= 1:
         return empty
     # A tiny native trial overestimate terminates before any branching.
-    a = cap*cap
-    while a > lo:
-        b = max(lo, bottom_mass()**2 if a > bottom_mass()**2 else
-                charm_mass()**2 if a > charm_mass()**2 else lo)
-        zm, z0 = m2_reduced/(m2_reduced+b), xp/xmax
-        if z0 < zm:
-            if state == "valence":
-                f = lambda z: (1 + math.sqrt(z))/(1 - math.sqrt(z))
-                overhead = 2*CF*math.log(f(zm)/f(z0))
-            else:
-                den = max(1e-10, float(native.component(pdg, xp, a, state)[0]))
-                g = max(0., float(native.xf(21, xp, a)[0]))
-                overhead = (2*CF*1.15*math.log((1-z0)/(1-zm))
-                            + .5*1.35*(zm-z0)*g/den)
-            if overhead < 1e-6:
-                lo = max(lo, a)
-                break
-        a = b
+    stop = envelope_stop(native, pdg, xp, xmax, m2_reduced, cap*cap, lo, state)
+    if stop is not None:
+        lo = max(lo, stop)
     c = zmin / ((1-zmin)*m2_reduced)
     disc = 1 - 4*TINY*c
     if disc <= 0:
@@ -526,28 +407,10 @@ def recoil_integrate_I(native, born, active, summary, meta, lower):
                 ulo, uhi = c*t, 1-TINY/t
                 if ulo >= uhi:
                     continue
-                bounds = recoil_angular_knots(t, p, ulo, uhi, cuts)
-                grid, weights = [], []
-                for u0, u1 in zip(bounds, bounds[1:]):
-                    um = (u0+u1)/2
-                    cm, rm = p*um, math.sqrt(t*(1-um))
-                    if cm+rm <= cuts[0] or abs(cm-rm) >= cuts[1]:
-                        continue
-                    x, wx = sinmap(u0, u1, n)
-                    grid.append(x)
-                    weights.append(wx)
-                if not grid:
+                inner = recoil_u_integral(native, pdg, xp, state, t, p, m2_reduced, ulo, uhi, cuts, n)
+                if inner is None:
                     continue
-                u, wu = np.concatenate(grid), np.concatenate(weights)
-                z = m2_reduced*u / (t + m2_reduced*u)
-                center, radius = p*u, np.sqrt(t*(1-u))
-                fraction = azimuth_below(cuts[1], center, radius) - azimuth_below(cuts[0], center, radius)
-                den = max(1e-10, float(native.component(pdg, xp, t, state)[0]))
-                pdf = native.component(pdg, xp/z, t, state)
-                over = 1 / np.sqrt(z) if state == "valence" else 1.15
-                clip = np.minimum(over, .5*(1+z*z)*pdf/den)
-                integrated += w*alpha*CF/math.pi * np.dot(
-                    wu, fraction*clip*m2_reduced/(t + m2_reduced*u))
+                integrated += w*alpha*CF/math.pi * inner
         if history:
             error = abs(integrated-history[-1]) + abs(integrated)*1e-10
             if error <= 1e-12 + settings()["numerics"]["event_relative"]*abs(integrated):
@@ -640,35 +503,12 @@ def isr_accepted(provider, born, active, meta, summary, history, emitted):
     u = t*z / (reduced * (1-z))
     if not (0 < u < 1 and t*(1-u) >= TINY):
         return False
-    ap, am, tx, ty = map(float, lightcone(*physical_total(active)))
-    endpoint, = close_beam(active, meta)
-    ee, pz = float(endpoint["E"]), float(endpoint["pz"])
-    plus = xp * root_s()
-    rem_minus = root_s() - am - (ee - pz)
-    max_plus = root_s() - (ap - plus) - (ee + pz) - (tx*tx + ty*ty) / rem_minus
-    xmax = float(summary["native_xMax"])
-    if z < max(xp / xmax, plus / max_plus):
+    xmax, zmin, state = isr_limits(xp, active, meta, summary)
+    if z < zmin:
         return False
     # Match the native trial-envelope termination included in A_I.
-    a = cap**2
-    state = "valence" if int(summary["initial_active_companion"]) == -3 else "sea"
-    while a > low:
-        b = max(low, bottom_mass()**2 if a > bottom_mass()**2 else
-                charm_mass()**2 if a > charm_mass()**2 else low)
-        zm, z0 = reduced / (reduced + b), xp / xmax
-        if z0 < zm:
-            if state == "valence":
-                f = lambda zz: (1 + math.sqrt(zz)) / (1 - math.sqrt(zz))
-                overhead = 2 * CF * math.log(f(zm) / f(z0))
-            else:
-                den = max(1e-10, float(provider.component(pdg, xp, a, state)[0]))
-                g = max(0., float(provider.xf(21, xp, a)[0]))
-                overhead = (2 * CF * 1.15 * math.log((1-z0) / (1-zm))
-                            + .5 * 1.35 * (zm-z0) * g / den)
-            if overhead < 1e-6:
-                return t >= a
-        a = b
-    return True
+    stop = envelope_stop(provider, pdg, xp, xmax, reduced, cap**2, low, state)
+    return True if stop is None else t >= stop
 
 
 def fsr_rate(provider, t, z):
