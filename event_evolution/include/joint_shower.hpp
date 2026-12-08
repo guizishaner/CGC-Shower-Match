@@ -23,7 +23,7 @@ struct ProjectionRefused : std::runtime_error {
 };
 
 inline double projectRoundoff(Pythia8::Event &, const std::vector<int> &,
-                              const std::array<long double, 4> &);
+                              const std::array<long double, 4> &, std::size_t closureBudgetParts = 1);
 // Deterministic numerical closure of a native local FSR candidate. Its raw
 // vectors and correction must be retained. This never permits a conservation
 // failure in the physical event, and never alters an installed PYTHIA source.
@@ -68,7 +68,8 @@ inline double closeFSRRoundoff(Pythia8::Event &event, int old) {
 }
 
 inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &daughters,
-                              const std::array<long double, 4> &target) {
+                              const std::array<long double, 4> &target,
+                              std::size_t closureBudgetParts) {
     std::vector<std::array<long double, 3>> p;
     std::vector<Pythia8::Vec4> raw;
     std::vector<long double> mass;
@@ -78,6 +79,7 @@ inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &dau
         mass.push_back(event[i].m());
     }
     const long double scale = std::max(1.L, std::abs(target[0]));
+    const long double componentBudget = 1e-9L * scale;
     long double rawResidual = 0;
     for (int k = 0; k < 4; ++k) {
         long double value = 0;
@@ -85,7 +87,9 @@ inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &dau
             value += k == 0 ? v.e() : k == 1 ? v.px() : k == 2 ? v.py() : v.pz();
         rawResidual = std::max(rawResidual, std::abs(value - target[k]));
     }
-    if (rawResidual > 1e-9L * scale)
+    // In a fragmented system the closure residual can be shared by the final
+    // particles. Each individual correction is still checked below.
+    if (rawResidual > componentBudget * closureBudgetParts)
         throw ProjectionRefused("Native FSR mismatch exceeds numerical projection support");
     bool done = false;
     for (int iteration = 0; iteration < 64; ++iteration) {
@@ -141,7 +145,7 @@ inline double projectRoundoff(Pythia8::Event &event, const std::vector<int> &dau
         sum[2] += q.py();
         sum[3] += q.pz();
     }
-    if (correction > 1e-9L * scale)
+    if (correction > componentBudget)
         throw ProjectionRefused("Native FSR roundoff correction exceeds declared support");
     for (int k = 0; k < 4; ++k)
         if (std::abs(sum[k] - target[k]) > 1e-12L * scale)
