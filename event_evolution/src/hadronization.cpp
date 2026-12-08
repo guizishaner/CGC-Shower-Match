@@ -5,8 +5,67 @@
 #include "kinematics.hpp"
 #include "fsr_roundoff.hpp"
 #include <memory>
+#include <limits>
+#include <sstream>
 using namespace Pythia8;
 using cgc8::Row;
+namespace {
+constexpr double lundTolerance = 1e-12;
+constexpr int recordPrecision = 17;
+
+struct LundResiduals {
+    double closure;
+    double shell;
+};
+
+LundResiduals lundResiduals(const Event &event, const std::vector<int> &finals,
+                            const Vec4 &reference) {
+    Vec4 total;
+    double shell = 0;
+    for (int i : finals) {
+        const auto &q = event[i];
+        total += q.p();
+        const double residual = std::abs(q.p().m2Calc() - q.m() * q.m()) /
+                                std::max(1., q.e() * q.e());
+        if (!std::isfinite(residual) || !(q.e() > 0) || !(q.m() >= 0))
+            return {std::numeric_limits<double>::infinity(),
+                    std::numeric_limits<double>::infinity()};
+        shell = std::max(shell, residual);
+    }
+    return {cgc8::maximum(total - reference) / std::max(1., reference.e()), shell};
+}
+
+long double recordedValue(double value) {
+    std::ostringstream text;
+    text << std::setprecision(recordPrecision) << value;
+    return std::stold(text.str());
+}
+
+bool passesLundGate(const LundResiduals &residuals, const Event &event,
+                    const std::vector<int> &finals) {
+    if (!(residuals.closure <= lundTolerance && residuals.shell <= lundTolerance))
+        return false;
+    constexpr double binaryGuard = 32 * std::numeric_limits<double>::epsilon();
+    if (residuals.shell <= lundTolerance - binaryGuard)
+        return true;
+
+    // A double-precision shell check close to the cut can disagree with the
+    // Python audit of the decimal TSV. Check the values that record() writes.
+    constexpr long double recordGuard = 32 * std::numeric_limits<long double>::epsilon();
+    for (int i : finals) {
+        const auto &q = event[i];
+        const long double e = recordedValue(q.e()), x = recordedValue(q.px()),
+                          y = recordedValue(q.py()), z = recordedValue(q.pz()),
+                          m = recordedValue(q.m());
+        const long double residual = std::abs((e - z) * (e + z) - x * x - y * y - m * m) /
+                                     std::max(1.L, e * e);
+        if (!(residual <= 1e-12L - recordGuard))
+            return false;
+    }
+    return true;
+}
+} // namespace
+
 double dominant(const Vec4 &p, double m, int sign) {
     long double mt = (long double)m * m + (long double)p.px() * p.px() +
                      (long double)p.py() * p.py(),
@@ -15,7 +74,7 @@ double dominant(const Vec4 &p, double m, int sign) {
 }
 void record(Pythia &p, const std::string &path) {
     std::ofstream f(path);
-    f << std::setprecision(17)
+    f << std::setprecision(recordPrecision)
       << "index\tpdg\tstatus\tm1\tm2\td1\td2\tcol\tacol\tE\tpx\tpy\tpz\tm\tcharge3\tbaryon3\thadron"
          "\tparton\tfinal\tmothers\n";
     for (int i = 0; i < p.event.size(); ++i) {
@@ -236,6 +295,7 @@ int main(int argc, char **argv) {
         record(p, out + "/before.tsv");
         Event originalPartons = p.event;
         double rawClosure = 0, rawShell = 0, correction = 0;
+        LundResiduals candidate{};
         bool rawPass = false, done = false;
         int attempts = 0;
         std::ofstream retryLog(out + "/native_retry.tsv");
@@ -248,20 +308,15 @@ int main(int argc, char **argv) {
             Event nativeOutput = p.event;
             record(p, out + "/full_event.tsv");
             p.rndm.dumpState(out + "/rng_after.bin");
-            Vec4 rawTotal;
-            rawShell = 0;
             std::vector<int> finals;
             for (int i = 1; i < p.event.size(); ++i)
-                if (p.event[i].isFinal()) {
-                    auto &q = p.event[i];
-                    rawTotal += q.p();
-                    rawShell = std::max(rawShell, std::abs(q.p().m2Calc() - q.m() * q.m()) /
-                                                      std::max(1., q.e() * q.e()));
+                if (p.event[i].isFinal())
                     finals.push_back(i);
-                }
-            rawClosure = cgc8::maximum(rawTotal - reference) / closureScale;
+            candidate = lundResiduals(p.event, finals, reference);
+            rawClosure = candidate.closure;
+            rawShell = candidate.shell;
             correction = 0;
-            rawPass = rawClosure <= 1e-12 && rawShell <= 1e-12;
+            rawPass = ok && passesLundGate(candidate, p.event, finals);
             std::string rejected = ok ? "" : "Native Lund/MiniString returned failure";
             if (ok && !rawPass) {
                 record(p, out + "/full_event_RAW.tsv");
@@ -269,7 +324,8 @@ int main(int argc, char **argv) {
                 try {
                     correction = cgc8::projectRoundoff(
                         p.event, finals,
-                        {reference.e(), reference.px(), reference.py(), reference.pz()});
+                        {reference.e(), reference.px(), reference.py(), reference.pz()},
+                        finals.size());
                 } catch (const std::runtime_error &failure) {
                     const std::string reason = failure.what();
                     if (reason != "Native FSR mismatch exceeds numerical projection support" &&
@@ -278,6 +334,11 @@ int main(int argc, char **argv) {
                         reason != "Native FSR roundoff projection did not converge")
                         throw;
                     rejected = reason;
+                }
+                if (rejected.empty()) {
+                    candidate = lundResiduals(p.event, finals, reference);
+                    if (!passesLundGate(candidate, p.event, finals))
+                        rejected = "Projected Lund output fails final numerical gates";
                 }
                 if (rejected.empty()) {
                     if (observable(p) != counts)
@@ -303,23 +364,18 @@ int main(int argc, char **argv) {
             throw std::runtime_error(
                 "Native hadronization numerical retry budget exhausted; UNKNOWN");
 
-        Vec4 final;
-        double shell = 0;
+        const auto [closure, shell] = candidate;
         int cq = 0, cb = 0, n = 0;
         for (int i = 1; i < p.event.size(); ++i) {
             auto &q = p.event[i];
             if (!q.isFinal())
                 continue;
             ++n;
-            final += q.p();
             cq += p.particleData.chargeType(q.id());
             cb += p.particleData.baryonNumberType(q.id());
             if (q.isParton() || q.col() || q.acol())
                 throw std::runtime_error("Native Lund retained final partons");
-            shell = std::max(shell, std::abs(q.p().m2Calc() - q.m() * q.m()) /
-                                        std::max(1., q.e() * q.e()));
         }
-        double closure = cgc8::maximum(final - reference) / closureScale;
         std::ofstream s(out + "/summary.tsv");
         s << std::setprecision(17) << "key\tvalue\nclosure\t" << closure << "\nshell\t" << shell
           << "\ncharge3\t" << cq << "\nbaryon3\t" << cb << "\nfinal_count\t" << n
