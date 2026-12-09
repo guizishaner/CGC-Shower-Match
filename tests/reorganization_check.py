@@ -43,27 +43,24 @@ def probe(source):
     to_unit = symbol("sampling.geometry", "events.phase_space", "to_unit")
     log_jacobian = symbol("sampling.geometry", "events.phase_space", "log_abs_jacobian")
     transverse_pair = symbol("hard.table_coefficients", "events.phase_space", "transverse_pair")
-    config = load(ROOT / "configs/confirmed_native_pp5360.json")
+    # Both versions use the reference card, which includes the old validator's inputs.
+    config = load(REFERENCE / "configs/confirmed_native_pp5360.json")
     configure(config)
     result = {"parameters": parameters(config), "fragmentation": fragmentation(config)}
     # One flavour supplies at least two draws in every extended-window strip.
     config["sampling"].update(total_events=60, s_events=12, flavors=[2])
-    for method in ("hard_pt_window", "full"):
-        config["sampling"]["method"] = method
-        if method == "full":
-            config["sampling"].pop("h_pt_GeV", None)
-        draws = bank(config, ROOT / "configs/proposal_D.json")
-        result[method] = draws
-        pairs = []
-        for draw in draws:
-            if draw["category"] == "H":
-                point = real_point(draw["point"])
-                prepared = prepared_H(point, draw["pdg"], -2)
-                if not legacy:
-                    # The reference version returned (prepared, cap); cap is prepared["meta"]["cap"].
-                    prepared = (prepared, prepared["meta"]["cap"])
-                pairs.append((local_region(point), prepared))
-        result[method + "_partons"] = pairs
+    draws = bank(config, source / "configs/proposal_D.json") if legacy else bank(config)
+    result["hard_pt_window"] = draws
+    pairs = []
+    for draw in draws:
+        if draw["category"] == "H":
+            point = real_point(draw["point"])
+            prepared = prepared_H(point, draw["pdg"], -2)
+            if not legacy:
+                # The reference version returned (prepared, cap); cap is prepared["meta"]["cap"].
+                prepared = (prepared, prepared["meta"]["cap"])
+            pairs.append((local_region(point), prepared))
+    result["hard_pt_window_partons"] = pairs
     units = np.random.default_rng(20261203).uniform(.05, .95, (32, 5))
     variables = from_unit(units)
     result["phase_space"] = (variables, to_unit(variables), log_jacobian(units))
@@ -103,7 +100,7 @@ def main():
     before = json.loads((WORK / "before_calculations.json").read_text())
     after = json.loads((WORK / "after_calculations.json").read_text())
     assert before == after, [key for key in before if before[key] != after.get(key)]
-    print("120 seeded draws, 96 prepared parton pairs, 32 phase-space points, "
+    print("60 seeded draws, 48 prepared parton pairs, 32 phase-space points, "
           "3 transverse pairs and 12 dipole inputs match commit " + REFERENCE_COMMIT + ".")
 
 

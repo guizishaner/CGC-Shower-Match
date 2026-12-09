@@ -6,6 +6,8 @@ def command_parser():
     """Return the parser of every gbw-generator command."""
     parser = argparse.ArgumentParser(prog="gbw-generator")
     commands = parser.add_subparsers(dest="command", required=True)
+    workflow = commands.add_parser("workflow-settings", help="Read table and target settings from a run configuration")
+    workflow.add_argument("config")
     kernels = commands.add_parser("build-kernels", help="Generate MGBW coordinate and gluon kernels")
     kernels.add_argument("--part", choices=("coordinate", "gluon", "h"), default="coordinate")
     kernels.add_argument("--stage", choices=("all", "prepare", "worker", "merge"), default="all")
@@ -92,6 +94,11 @@ def build_kernels(args, parser):
 def main():
     parser = command_parser()
     args = parser.parse_args()
+    if args.command == "workflow-settings":
+        from .config import workflow_settings
+
+        print(*workflow_settings(args.config), sep="\n")
+        return
     if args.command == "build-kernels":
         build_kernels(args, parser)
         return

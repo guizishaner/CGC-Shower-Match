@@ -92,7 +92,10 @@ def run(args):
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
-    config = load(args.source / "configs/confirmed_native_pp5360.json")
+    card = args.source / "configs/run.json"
+    if not card.is_file():
+        card = args.source / "configs/confirmed_native_pp5360.json"
+    config = load(card)
     config["inputs"]["pdf_data_path"] = str(args.pdfsets)
     config["shower"].update(histories=2, fragments=2)
     module["runtime"].configure(config)

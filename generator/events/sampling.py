@@ -1,21 +1,15 @@
 """Seed allocation and construction of the hard-draw bank."""
 
-import json
 import math
 import mpmath as mp
 import numpy as np
-from pathlib import Path
 
 from generator.config import configure, root_s, settings
-from generator.events.densities import density_mp
 from generator.events.phase_space import support
 from generator.events.proposals import (
-    SamplerD,
     born_density,
-    born_density_mp,
     pair_density,
     pair_variables,
-    sample_born,
     sample_born_window,
 )
 
@@ -75,26 +69,16 @@ def pair_point(rng, draw, pdf):
     return point, variables, density
 
 
-def bank(config, model_path):
+def bank(config):
     configure(config)
     sampling = config["sampling"]
-    model_path = Path(model_path)
-    cuts = {"B": [], "H": []}
-    labels = {"B": "physical_Born_full_mixture", "H": "unchanged_validated_protected_D"}
-    if sampling["method"] == "hard_pt_window":
-        born_draw, born_pdf = sample_born_window, born_density
-        pair_draw, pair_pdf = pair_variables, pair_density
-        low, high = sampling["hard_pt_GeV"]
-        for category, legs in [("B", "pT_B"), ("H", "pT_q,pT_g")]:
-            cuts[category] = [f"{low:g} < {legs} < {high:g} GeV"]
-            labels[category] = f"hard_pt_{low:g}_{high:g}_{category}"
-    else:
-        sampler = SamplerD(json.loads(model_path.read_bytes()))
-        born_draw, born_pdf = sample_born, born_density_mp
-        pair_draw = sampler.variables
-
-        def pair_pdf(variables):
-            return density_mp(variables, sampler.model)
+    if sampling["method"] != "hard_pt_window":
+        raise ValueError("New runs require sampling.method=hard_pt_window")
+    low, high = sampling["hard_pt_GeV"]
+    cuts, labels = {}, {}
+    for category, legs in [("B", "pT_B"), ("H", "pT_q,pT_g")]:
+        cuts[category] = [f"{low:g} < {legs} < {high:g} GeV"]
+        labels[category] = f"hard_pt_{low:g}_{high:g}_{category}"
     tasks = []
     for category, total in [
         ("B", sampling["s_events"]),
@@ -114,10 +98,10 @@ def bank(config, model_path):
                 ]
                 rng = np.random.default_rng(np.random.SeedSequence(sequence))
                 if category == "B":
-                    point, variables, density = born_point(rng, born_draw, born_pdf)
+                    point, variables, density = born_point(rng, sample_born_window, born_density)
                     measure = "dy*d2p"
                 else:
-                    point, variables, density = pair_point(rng, pair_draw, pair_pdf)
+                    point, variables, density = pair_point(rng, pair_variables, pair_density)
                     measure = "dy1*d2p1*dy2*d2p2"
                 if not density > 0 or not mp.isfinite(density):
                     raise ArithmeticError("Proposal density must be finite and positive")

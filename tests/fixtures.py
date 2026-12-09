@@ -31,7 +31,7 @@ def temporary_directory():
 
 
 def configuration():
-    return load(ROOT / "configs" / "confirmed_native_pp5360.json")
+    return load(ROOT / "configs" / "run.json")
 
 
 def inclusive_values(flavor, p, x, xb):

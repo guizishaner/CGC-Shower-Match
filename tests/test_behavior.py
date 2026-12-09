@@ -39,11 +39,9 @@ class ConfigurationTests(unittest.TestCase):
     def tearDown(self):
         configure(self.previous)
 
-    def test_shipped_presets_validate(self):
-        for path in sorted((ROOT / "configs").glob("confirmed_native_*.json")):
-            with self.subTest(preset=path.name):
-                config = json.loads(path.read_text())
-                self.assertIs(validate(config), config)
+    def test_shipped_run_config_validates(self):
+        config = json.loads((ROOT / "configs/run.json").read_text())
+        self.assertIs(validate(config), config)
 
     def test_invalid_inputs_are_rejected(self):
         cases = [("schema_version", None, 0), ("collision", "sqrt_s_GeV", -1),
