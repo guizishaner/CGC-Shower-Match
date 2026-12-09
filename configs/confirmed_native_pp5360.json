@@ -94,7 +94,8 @@
     ],
     "h_strip_native_seed": 765000000,
     "counterterm": {
-      "replicates": 24,
+      "replicates": 240,
+      "response_seed_banks": 24,
       "responses": 256,
       "sobol_power": 10,
       "seed": 23142812,

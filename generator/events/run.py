@@ -16,7 +16,7 @@ from scipy.stats import qmc
 from tempfile import TemporaryDirectory
 
 from generator.analysis.statistics import count_vector, fields
-from generator.config import configure, load, response_seed_layout, validate
+from generator.config import configure, counterterm_response_index, load, response_seed_layout, validate
 from generator.events.matching import counters
 from generator.events.partons import hard_requests, real_point, requests
 from generator.events.phase_space import LD
@@ -477,7 +477,8 @@ def replicate(run, index):
             pdf = tables.coefficient_evaluator(pdg).pdf
             weight = -math.copysign(total / (points * size), weights[j])
             error = abs(weight) * radii[j] / abs(weights[j])
-            draw = dict(pdg=pdg, global_index=repeat*10000+i, key=f"C_{repeat}_{i}")
+            draw = dict(pdg=pdg, global_index=counterterm_response_index(setup, index, i),
+                        key=f"C_{repeat}_{i}")
             states = hard_requests(real_point(point), pdg, pdf, weight, error,
                                            channel="MC_direct_outside")
             with TemporaryDirectory(prefix="counter-hadron-", dir=os.environ.get("SLURM_TMPDIR")) as tmp:

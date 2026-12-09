@@ -9,6 +9,16 @@ from generator.analysis.observables import valid_angular_bins
 from generator.hard.models import validate_coupling, width_parameters
 from generator.programs import MODEL, check_target_evolution
 
+COUNTERTERM_RESPONSE_BANK_SIZE = 10_000
+
+
+def counterterm_response_index(setup, replicate, response):
+    """Address each response inside the reserved seed banks."""
+    banks = setup.get("response_seed_banks", setup["replicates"])
+    batch, bank = divmod(replicate, banks)
+    return (bank + 2) * COUNTERTERM_RESPONSE_BANK_SIZE + batch * setup["responses"] + response
+
+
 def response_seed_layout(shower):
     """Address the four active soft-endpoint streams without overlapping seeds."""
     base = shower.get("response_seed_base")
@@ -89,9 +99,16 @@ def _validate_response_streams(config):
     # Each inverse flavour owns exactly 4096 slots; the repeat stride is 32768.
     if setup["sobol_power"] > 12:
         raise ValueError("counterterm.sobol_power must be <=12 for the 4096-slot inverse seed layout")
+    banks = setup.get("response_seed_banks", setup["replicates"])
+    if type(banks) is not int or banks < 1:
+        raise ValueError("counterterm.response_seed_banks must be a positive integer")
+    batches = (setup["replicates"] + banks - 1) // banks
+    if batches * setup["responses"] > COUNTERTERM_RESPONSE_BANK_SIZE:
+        raise ValueError("Counterterm responses exceed the reserved seed bank")
+    reserved = min(banks, setup["replicates"]) * COUNTERTERM_RESPONSE_BANK_SIZE
     for history in range(histories):
         for state in (0, 1):
-            add(outside, 20000, setup["replicates"] * 10000, state, history,
+            add(outside, 2 * COUNTERTERM_RESPONSE_BANK_SIZE, reserved, state, history,
                 [10, 30, 50, *range(60, 60 + fragments)], "outside response", 8_000_000 * spacing)
     # The PB executable reads an unsigned 32-bit seed before its own RNG init.
     if any(stream[0] + stream[1] * (stream[2] - 1) >= 2**32 for stream in outside):
@@ -207,7 +224,7 @@ def _check_sampling(c, require_environment):
         counter = s.get("counterterm")
         if require_environment and (not counter or any(
                 type(counter.get(k)) is not int for k in ("replicates", "responses", "sobol_power", "seed", "resample_seed"))
-                or not 2 <= counter["replicates"] <= 128 or not 0 < counter["responses"] < 10000
+                or not 2 <= counter["replicates"] <= 240 or not 0 < counter["responses"] < COUNTERTERM_RESPONSE_BANK_SIZE
                 or not 0 < counter["sobol_power"] <= 18
                 or min(counter["seed"], counter["resample_seed"]) < 0):
             raise ValueError("Declare the direct counterterm replicate, sampling and seed settings")
