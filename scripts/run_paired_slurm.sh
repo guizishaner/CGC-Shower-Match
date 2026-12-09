@@ -2,6 +2,7 @@
 # Run one preparation, event, counterterm or analysis stage on Slurm.
 set -euo pipefail
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+config="${GBW_RUN_CONFIG:-$source_dir/configs/run.json}"
 stage=$1
 campaign=$(realpath -m -- "$2")
 shift 2
@@ -14,7 +15,7 @@ case "$stage" in
         width=$1
         tables=$2
         shift 2
-        generate prepare "$source_dir/configs/confirmed_native_pp5360.json" \
+        generate prepare "$config" \
             --q0-sq "$width" --tables "$tables/Q0sq$width" --output "$campaign/Q0sq$width" "$@"
         ;;
     events)
@@ -24,8 +25,13 @@ case "$stage" in
         generate counterterms "$campaign/Q0sq$1" --replicate "$SLURM_ARRAY_TASK_ID"
         ;;
     analyze)
-        for width in 1 3.2; do generate analyze "$campaign/Q0sq$width"; done
-        generate compare "$campaign/Q0sq1" "$campaign/Q0sq3.2" --output "$campaign/comparison"
+        settings=$(generate workflow-settings "$config")
+        mapfile -t recipe <<< "$settings"
+        widths=("${recipe[@]:2}")
+        for width in "${widths[@]}"; do generate analyze "$campaign/Q0sq$width"; done
+        if (( ${#widths[@]} == 2 )); then
+            generate compare "$campaign/Q0sq${widths[0]}" "$campaign/Q0sq${widths[1]}" --output "$campaign/comparison"
+        fi
         ;;
     *)
         echo "Usage: $0 {prepare|events|counterterms|analyze} CAMPAIGN [WIDTH [TABLE_ROOT]]" >&2

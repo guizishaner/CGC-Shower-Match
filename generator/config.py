@@ -202,9 +202,12 @@ def validate(c, require_environment=False, *, for_analysis=False):
         raise ValueError("Preserve the validated minimum precision and quadrature coverage")
     s = c["sampling"]
     f = s["flavors"]
-    if s["method"] not in ("protected_D_and_Born_full_support", "hard_pt_window") or f != [2, 1, 3, -2, -1, -3]:
-        raise ValueError("Unknown hard sampler or flavour strata")
-    if s["method"] == "hard_pt_window":
+    if f != [2, 1, 3, -2, -1, -3]:
+        raise ValueError("Unknown hard flavour strata")
+    method = s["method"]
+    if method != "hard_pt_window" and not (for_analysis and method == "protected_D_and_Born_full_support"):
+        raise ValueError("New runs require sampling.method=hard_pt_window")
+    if method == "hard_pt_window":
         limits = s.get("hard_pt_GeV", [])
         if (len(limits) != 2 or not all(positive(v) for v in limits)
                 or limits[0] >= limits[1]
@@ -343,20 +346,6 @@ def validate(c, require_environment=False, *, for_analysis=False):
     ):
         raise ValueError("Portable simple run name required")
     born = s["born"]
-    if not positive(s["collinear_core_radius_GeV"]):
-        raise ValueError("Positive proposal core radius required")
-    if (
-        len(born["radial_weights"]) != 4
-        or any(v <= 0 for v in born["radial_weights"])
-        or not math.isclose(sum(born["radial_weights"]), 1)
-    ):
-        raise ValueError("Four positive normalized Born radial weights required")
-    if (
-        len(born["radial_medians_GeV"]) != 2
-        or len(born["radial_log_widths"]) != 2
-        or any(v <= 0 for v in born["radial_medians_GeV"] + born["radial_log_widths"])
-    ):
-        raise ValueError("Two positive focused Born radial components required")
     if not positive(born["rapidity_width"]) or not 0 < born["rapidity_uniform_fraction"] < 1:
         raise ValueError("A protected Born rapidity proposal is required")
     if any(
@@ -410,3 +399,27 @@ def load(path, require_environment=False):
     return validate(
         _expand(json.loads(Path(path).read_text(encoding="utf-8"))), require_environment
     )
+
+
+def workflow_settings(path):
+    """Return the hard-grid path, table reference scale and target profiles."""
+    path = Path(path).resolve()
+    config = load(path)
+    run = config["run"]
+    profiles = run.get("Q0_sq_GeV2_profiles", [config["target"]["gbw"]["Q0_sq_GeV2"]])
+    if (not isinstance(profiles, list) or not profiles
+            or any(type(q) not in (int, float) or not math.isfinite(q) or q <= 0 for q in profiles)):
+        raise ValueError("run.Q0_sq_GeV2_profiles must contain positive finite values")
+    widths = [str(float(q)).removesuffix(".0") for q in profiles]
+    if len(set(widths)) != len(widths):
+        raise ValueError("run.Q0_sq_GeV2_profiles must contain distinct values")
+    reference = run.get("table_reference_mu0_GeV", 0.2)
+    if type(reference) not in (int, float) or not math.isfinite(reference) or reference <= 0:
+        raise ValueError("run.table_reference_mu0_GeV must be positive and finite")
+    default_grid = "mgbw_hard_grid.json"
+    grid = Path(run.get("hard_grid", default_grid))
+    if not grid.is_absolute():
+        grid = path.parent / grid
+        if not grid.is_file() and run.get("hard_grid", default_grid) == default_grid:
+            grid = Path(__file__).resolve().parents[1] / "configs" / default_grid
+    return str(grid.resolve()), str(reference), *widths

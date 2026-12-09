@@ -57,7 +57,7 @@ def prepare(config_path, output, *, tables, q0_sq=None, lanes=None):
         path = kernel_directory() / (name + ".npz")
         if not path.is_file():
             raise FileNotFoundError(f"{path} is missing. Run build-kernels before prepare.")
-    draws = bank(config, source / "configs/proposal_D.json")
+    draws = bank(config)
     if len(draws) != config["sampling"]["total_events"]:
         raise ValueError("Draw bank size disagrees with the configured run")
     if not set(config["sampling"]["flavors"]).issubset(metadata["grid"]["flavors"]):

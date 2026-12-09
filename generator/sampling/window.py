@@ -8,8 +8,7 @@ import numpy as np
 from ..runtime import root_s, settings
 from . import born, geometry
 from .densities import angles, tn
-from .proposal_components import normdraw
-from .proposal_d import PRIOR, angle_draw
+from .proposal_components import PRIOR, angle_draw, normdraw
 
 
 def uniform(rng, size, low, high):

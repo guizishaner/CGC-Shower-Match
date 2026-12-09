@@ -4,6 +4,8 @@ import argparse
 def main():
     parser = argparse.ArgumentParser(prog="gbw-generator")
     commands = parser.add_subparsers(dest="command", required=True)
+    workflow = commands.add_parser("workflow-settings", help="Read table and target settings from a run configuration")
+    workflow.add_argument("config")
     kernels = commands.add_parser("build-kernels", help="Generate MGBW coordinate and gluon kernels")
     kernels.add_argument("--part", choices=("coordinate", "gluon", "h"), default="coordinate")
     kernels.add_argument("--stage", choices=("all", "prepare", "worker", "merge"), default="all")
@@ -56,6 +58,11 @@ def main():
     command.add_argument("second_run")
     command.add_argument("--output", required=True, help="Directory for the comparison plots and tables")
     args = parser.parse_args()
+    if args.command == "workflow-settings":
+        from .config import workflow_settings
+
+        print(*workflow_settings(args.config), sep="\n")
+        return
     if args.command == "build-kernels":
         from .hard import coordinate_cache, gluon_geometry
         from pathlib import Path

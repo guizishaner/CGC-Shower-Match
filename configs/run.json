@@ -1,9 +1,12 @@
 {
   "schema_version": 4,
   "run": {
-    "name": "confirmed_native_pp5360",
+    "name": "mgbw_run",
     "s_coefficient_xp_max": 0.98,
-    "output_root": "${GBW_OUTPUT_ROOT}"
+    "output_root": "${GBW_OUTPUT_ROOT}",
+    "hard_grid": "mgbw_hard_grid.json",
+    "Q0_sq_GeV2_profiles": [1.0, 3.2],
+    "table_reference_mu0_GeV": 0.2
   },
   "collision": {
     "system": "pp",
@@ -64,25 +67,10 @@
     "phase_seed": 2,
     "native_seed": 735200000,
     "born": {
-      "radial_weights": [
-        0.15,
-        0.35,
-        0.35,
-        0.15
-      ],
-      "radial_medians_GeV": [
-        3.0,
-        10.0
-      ],
-      "radial_log_widths": [
-        0.8,
-        1.0
-      ],
       "rapidity_mean": 4.5,
       "rapidity_width": 1.8,
       "rapidity_uniform_fraction": 0.2
     },
-    "collinear_core_radius_GeV": 0.535,
     "native_seed_stride": 128,
     "hard_pt_GeV": [
       1.0,

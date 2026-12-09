@@ -1,37 +1,22 @@
 """Stratified hard draws with the density of the selected phase-space proposal."""
 
-from pathlib import Path
-import json, math
+import math
 import numpy as np
 import mpmath as mp
-from . import born as S, geometry as G
-from .proposal_d import SamplerD
-from .densities import density_mp as h_density_mp
+from . import geometry as G, window
 from ..runtime import configure, root_s
 
 
-def bank(config, model_path):
+def bank(config):
     configure(config)
     sampling = config["sampling"]
-    model_path = Path(model_path)
-    cuts = {"B": [], "H": []}
-    labels = {"B": "physical_Born_full_mixture", "H": "unchanged_validated_protected_D"}
-    if sampling["method"] == "hard_pt_window":
-        from . import window
-
-        born_draw, born_pdf = window.born_variables, window.born_density
-        pair_draw, pair_pdf = window.pair_variables, window.pair_density
-        low, high = sampling["hard_pt_GeV"]
-        for category, legs in [("B", "pT_B"), ("H", "pT_q,pT_g")]:
-            cuts[category] = [f"{low:g} < {legs} < {high:g} GeV"]
-            labels[category] = f"hard_pt_{low:g}_{high:g}_{category}"
-    else:
-        sampler = SamplerD(json.loads(model_path.read_bytes()))
-        born_draw, born_pdf = S.variables, S.density_mp
-        pair_draw = sampler.variables
-
-        def pair_pdf(variables):
-            return h_density_mp(variables, sampler.model)
+    if sampling["method"] != "hard_pt_window":
+        raise ValueError("New runs require sampling.method=hard_pt_window")
+    low, high = sampling["hard_pt_GeV"]
+    cuts, labels = {}, {}
+    for category, legs in [("B", "pT_B"), ("H", "pT_q,pT_g")]:
+        cuts[category] = [f"{low:g} < {legs} < {high:g} GeV"]
+        labels[category] = f"hard_pt_{low:g}_{high:g}_{category}"
     tasks = []
     for category, total in [
         ("B", sampling["s_events"]),
@@ -51,12 +36,12 @@ def bank(config, model_path):
                 ]
                 rng = np.random.default_rng(np.random.SeedSequence(sequence))
                 if category == "B":
-                    values = born_draw(rng, 1)
+                    values = window.born_variables(rng, 1)
                     p, y, phi = map(
                         float, [values["pT"][0], values["y"][0], values["overall_phi"][0]]
                     )
                     with mp.workdps(110):
-                        density = born_pdf(p, y)
+                        density = window.born_density(p, y)
                     point = dict(
                         x=p * math.exp(y) / root_s(), p=[p * math.cos(phi), p * math.sin(phi)]
                     )
@@ -69,7 +54,7 @@ def bank(config, model_path):
                     )
                     measure = "dy*d2p"
                 else:
-                    raw = pair_draw(rng, 1)
+                    raw = window.pair_variables(rng, 1)
                     variables = {
                         k: str(v[0]) if k == "selected_proposal" else float(v[0])
                         for k, v in raw.items()
@@ -77,7 +62,7 @@ def bank(config, model_path):
                     if not bool(G.support(variables)):
                         raise ArithmeticError("Proposal left physical support")
                     with mp.workdps(110):
-                        density = pair_pdf(variables)
+                        density = window.pair_density(variables)
                     p, q, y, t, phi0, phi = [
                         variables[k]
                         for k in ["pT1", "pT2", "y1", "y2", "overall_phi", "delta_phi_qg"]
