@@ -12,6 +12,7 @@ from scipy.stats import qmc
 
 from generator import pipeline
 from generator.analysis.ledger import fields, vector as observables
+from generator.config import counterterm_response_index
 from generator.hard.lookup import HardTables
 from generator.io import requests
 from generator.io.events import read, save
@@ -156,7 +157,8 @@ def replicate(run, index):
             pdf = tables.coefficient_evaluator(pdg).pdf
             weight = -math.copysign(total / (points * size), weights[j])
             error = abs(weight) * radii[j] / abs(weights[j])
-            draw = dict(pdg=pdg, global_index=repeat*10000+i, key=f"C_{repeat}_{i}")
+            draw = dict(pdg=pdg, global_index=counterterm_response_index(setup, index, i),
+                        key=f"C_{repeat}_{i}")
             states = requests.hard_requests(requests.real_point(point), pdg, pdf, weight, error,
                                            channel="MC_direct_outside")
             with TemporaryDirectory(prefix="counter-hadron-", dir=os.environ.get("SLURM_TMPDIR")) as tmp:
