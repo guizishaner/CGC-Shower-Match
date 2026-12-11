@@ -160,6 +160,11 @@ def stratify_h(tasks, sampling):
     draws = []
     for row in tasks:
         if row["category"] == "B":
+            # Store the independent low-pT gluon stream in the paired draw bank.
+            if row["index"] % 8 == 0:
+                row["sg_seed_sequence"] = [
+                    sampling["seed"], sampling["phase_seed"], 6431001, row["pdg"] + 5, row["index"]
+                ]
             draws.append(row)
             continue
         f = flavours.index(row["pdg"])

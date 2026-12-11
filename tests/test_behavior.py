@@ -43,6 +43,35 @@ class ConfigurationTests(unittest.TestCase):
         config = json.loads((ROOT / "configs/run.json").read_text())
         self.assertIs(validate(config), config)
 
+    def test_low_gluon_draws_follow_the_paired_seed_bank(self):
+        from generator.events.sampling import bank
+        from generator.hard.coefficients import gluon_phase
+
+        def samples(seed, phase, target):
+            config = configuration()
+            config["sampling"].update(seed=seed, phase_seed=phase, total_events=260, s_events=60)
+            config["target"]["gbw"]["Q0_sq_GeV2"] = target
+            low, legacy = [], []
+            for draw in bank(config):
+                if draw["category"] != "B" or draw["index"] % 8:
+                    self.assertNotIn("sg_seed_sequence", draw)
+                    continue
+                point, _, is_low = gluon_phase(draw, config)
+                self.assertTrue(is_low)
+                low.append((point.x, *point.p))
+                draw.pop("sg_seed_sequence")
+                original, _, _ = gluon_phase(draw, config)
+                legacy.append((original.x, *original.p))
+            self.assertEqual(len(low), 12)
+            return low, legacy
+
+        pp, old = samples(17, 101, 1.)
+        self.assertEqual((pp, old), samples(17, 101, 3.2))
+        for seed, phase in [(18, 101), (17, 102)]:
+            new, resumed = samples(seed, phase, 1.)
+            self.assertTrue(set(pp).isdisjoint(new))
+            self.assertEqual(old, resumed)
+
     def test_invalid_inputs_are_rejected(self):
         cases = [("schema_version", None, 0), ("collision", "sqrt_s_GeV", -1),
                  ("inputs", "hard_force_positive", 1), ("shower", "histories", 0),
@@ -159,6 +188,8 @@ class TableTests(unittest.TestCase):
         self.tables = HardTables(self.directory, self.config)
 
     def tearDown(self):
+        # Release memory-mapped test arrays before Windows removes the temporary files.
+        del self.tables
         configure(self.previous)
 
     def test_lookup_matches_known_analytic_functions(self):

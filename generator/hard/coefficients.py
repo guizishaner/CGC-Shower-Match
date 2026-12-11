@@ -456,7 +456,9 @@ def gluon_phase(draw, config):
         point = draw["point"]
         return BornPoint(point["x"], point["p"]), mp.mpf(draw["proposal_density"]) * (n - low_n), False
     lo, hi = extended[0], old[0]
-    rng = np.random.default_rng(np.random.SeedSequence([6431001, draw["pdg"] + 5, index]))
+    # Previously prepared runs must resume with their original low-strip draws.
+    sequence = draw.get("sg_seed_sequence", [6431001, draw["pdg"] + 5, index])
+    rng = np.random.default_rng(np.random.SeedSequence(sequence))
     p = lo * math.exp(math.log(hi / lo) * rng.random())
     yl, yh = born_limits(np.asarray([p]))
     shape = born_shape()

@@ -50,7 +50,10 @@ def probe(source):
     # One flavour supplies at least two draws in every extended-window strip.
     config["sampling"].update(total_events=60, s_events=12, flavors=[2])
     draws = bank(config, source / "configs/proposal_D.json") if legacy else bank(config)
-    result["hard_pt_window"] = draws
+    # Compare the original hard draws. The reference predates the separate S_g seed.
+    result["hard_pt_window"] = [
+        {k: v for k, v in draw.items() if k != "sg_seed_sequence"} for draw in draws
+    ]
     pairs = []
     for draw in draws:
         if draw["category"] == "H":
